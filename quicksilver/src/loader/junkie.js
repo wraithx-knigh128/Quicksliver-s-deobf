@@ -1,0 +1,199 @@
+// Junkie (jnkie.com) loader analysis and public-source adapter.
+//
+// Junkie is a Roblox key system (docs.jnkie.com). A script protected by it is published behind a *public token* and delivered by a
+// documented, credential-free endpoint; the key/payment check happens at run time inside the delivered loader, not at download time. That
+// makes the download a public resource (loader-analysis case 2), unlike Luarmor (case 6). This module recognises the documented loader
+// references, extracts and validates the public token, builds the canonical download URL, and validates a retrieved body — all statically,
+// without running the script or sending anything.
+//
+// Documented reference forms (docs.jnkie.com/roblox-sdk, verified 2026-11-30; notes in docs/research/junkie.md):
+//
+//   sdk-load_script   local J = loadstring(game:HttpGet("https://jnkie.com/sdk/library.lua"))()
+//                     J.script_id = "<public_token>"; getgenv().SCRIPT_KEY = "<key>"; J.load_script()
+//                       -> load_script() GETs api.jnkie.com/api/v1/luascripts/public/<token>/download and executes the result.
+//   download-url      loadstring(game:HttpGet("https://api.jnkie.com/api/v1/luascripts/public/<token>/download"))()  (the screenshot form)
+//   sdk-library       the SDK library itself (jnkie.com/sdk/library.lua): the service's own client runtime, not a user payload.
+//   key-call          check_key(key) / get_key_link(provider): licensing calls to api.jnkie.com/api/v1/whitelist -- not retrieval.
+//
+// What this adapter does and does not do:
+//   * It retrieves only the public script-download endpoint, which needs no key (a published script by its public token). It never sends a
+//     key, HWID or executor identity, never calls the whitelist/validation endpoints, and never uses the owner-only REST API (api/v2).
+//   * Retrieving the public payload is not deobfuscating it: the recovered source goes through the normal pipeline like any pasted script.
+//   * A SCRIPT_KEY or a key passed to check_key is a user's secret; it is redacted in everything this returns.
+
+import { parse } from '../core/parser.js';
+import { walk } from '../core/walk.js';
+
+const unparen = (e) => { while (e && e.type === 'Paren') e = e.expr; return e; };
+
+export const DOWNLOAD_HOST = 'api.jnkie.com';
+export const CDN_HOST = 'cdn.jnkie.com';
+export const SDK_URL = 'https://jnkie.com/sdk/library.lua';
+export const WHITELIST_PATH = '/api/v1/whitelist';
+
+// The public token as it appears in the download URL path. The samples use a 64-hex content id; the docs call script_id a "public token"
+// without fixing a charset, so a conservative, URL-safe shape is accepted and anything with a slash, space or control byte is refused.
+const TOKEN_RE = /^[0-9A-Za-z._-]{8,128}$/;
+const DOWNLOAD_PATH_RE = /\/api\/v1\/luascripts\/public\/([0-9A-Za-z._-]{8,128})\/download\b/;
+const DOWNLOAD_URL_RE = /https?:\/\/api\.jnkie\.com\/api\/v1\/luascripts\/public\/([0-9A-Za-z._-]{8,128})\/download\b/i;
+
+/** Is this token well-formed enough to put in a URL path? */
+export function validateToken(token) {
+  return typeof token === 'string' && TOKEN_RE.test(token);
+}
+
+/** The canonical public download URL for a validated token. Throws on an invalid token so a bad value can never reach the network. */
+export function buildDownloadUrl(token) {
+  if (!validateToken(token)) throw new Error('Not a valid Junkie public script token.');
+  return `https://${DOWNLOAD_HOST}/api/v1/luascripts/public/${token}/download`;
+}
+
+/** Pull a token out of any accepted form: a bare token, a download URL, or a `.../public/<token>/download` path. null when none. */
+export function extractToken(input) {
+  const s = String(input || '').trim();
+  if (!s) return null;
+  const m = s.match(DOWNLOAD_PATH_RE);
+  if (m) return m[1];
+  if (validateToken(s)) return s;
+  return null;
+}
+
+const STR = (e) => { const x = unparen(e); return x && x.type === 'String' ? x.value : null; };
+// the dotted member name of an Index/Name used as an assignment target or call target, e.g. `J.script_id` -> "script_id"
+const memberKey = (node) => {
+  const x = unparen(node);
+  if (x && x.type === 'Index' && x.key && x.key.type === 'String') return x.key.value;
+  return null;
+};
+
+/**
+ * Analyse a script for Junkie references.
+ * @param {string} source binary string
+ * @returns {null|object} null when nothing Junkie-related is present
+ */
+export function analyzeJunkie(source) {
+  if (typeof source !== 'string' || !source) return null;
+  const hasMarker = /jnkie\.com/i.test(source) || DOWNLOAD_PATH_RE.test(source) || (/\bJunkie\b/.test(source) && /\b(load_script|get_key_link|check_key|script_id)\b/.test(source));
+  if (!hasMarker) return null;
+
+  let ast = null;
+  try { ast = parse(source); } catch { ast = null; }
+
+  const references = [];
+  const add = (r) => { if (!references.some((x) => x.kind === r.kind && x.token === r.token && x.line === r.line && x.call === r.call)) references.push(r); };
+  const secrets = [];
+  let sdkLoaded = false;
+  let scriptIdToken = null;
+  let scriptIdLine = null;
+
+  if (ast) {
+    // collect simple `local x = "..."` bindings for one level of indirection (local id = "..."; J.script_id = id)
+    const stringVars = new Map();
+    walk(ast, (n) => {
+      if (n.type === 'Local' && Array.isArray(n.ids) && Array.isArray(n.values)) {
+        n.ids.forEach((nm, i) => { const v = STR(n.values[i]); if (v != null && nm && nm.name) stringVars.set(nm.name, v); });
+      }
+      return undefined;
+    });
+
+    walk(ast, (n) => {
+      // SDK library load / inline download URL: game:HttpGet("...")
+      if (n.type === 'MethodCall' && /^HttpGet(Async)?$/.test(n.name || '')) {
+        const url = STR(n.args && n.args[0]);
+        if (url && /jnkie\.com\/sdk\/library\.lua/i.test(url)) { sdkLoaded = true; add({ kind: 'sdk-library', token: null, line: n.line || null, url: SDK_URL }); }
+        if (url) { const m = url.match(DOWNLOAD_URL_RE); if (m) add({ kind: 'download-url', token: m[1], line: n.line || null, url: buildDownloadUrl(m[1]) }); }
+      }
+      // assignment to .script_id and redaction of .script_key / SCRIPT_KEY
+      if (n.type === 'Assign' && Array.isArray(n.targets) && Array.isArray(n.values)) {
+        n.targets.forEach((t, i) => {
+          const key = memberKey(t);
+          if (key === 'script_id') {
+            const rhs = n.values[i];
+            let tok = STR(rhs);
+            if (tok == null && rhs && unparen(rhs).type === 'Name') tok = stringVars.get(unparen(rhs).name) || null;
+            if (tok != null) { scriptIdToken = tok; scriptIdLine = n.line || null; }
+          }
+          if (key === 'script_key' || key === 'SCRIPT_KEY') { const v = STR(n.values[i]); if (v != null) secrets.push({ what: 'SCRIPT_KEY', line: n.line || null }); }
+        });
+      }
+      // calls: J.load_script() / J.check_key(key) / J.get_key_link(provider)
+      if (n.type === 'Call') {
+        const nm = memberKey(n.fn);
+        if (nm === 'load_script') add({ kind: 'sdk-load_script', token: null, line: n.line || null });
+        if (nm === 'check_key') { add({ kind: 'key-call', token: null, line: n.line || null, call: 'check_key' }); if (n.args && STR(n.args[0]) != null) secrets.push({ what: 'key', line: n.line || null }); }
+        if (nm === 'get_key_link') add({ kind: 'key-call', token: null, line: n.line || null, call: 'get_key_link' });
+      }
+      return undefined;
+    });
+  }
+
+  // regex fallback for a download URL the parser did not reach (or when the script does not parse)
+  let m2; const re = new RegExp(DOWNLOAD_URL_RE.source, 'ig');
+  while ((m2 = re.exec(source))) add({ kind: 'download-url', token: m2[1], line: null, url: buildDownloadUrl(m2[1]) });
+
+  // a script_id present (with or without a visible load_script call) resolves to a download target
+  if (scriptIdToken && validateToken(scriptIdToken)) add({ kind: 'sdk-load_script', token: scriptIdToken, line: scriptIdLine, url: buildDownloadUrl(scriptIdToken) });
+
+  // the authoritative retrieval target(s): any reference that carries a validated token and a download URL
+  const targets = [];
+  for (const r of references) {
+    if (r.token && validateToken(r.token) && r.url && !targets.some((t) => t.token === r.token)) targets.push({ token: r.token, url: r.url, from: r.kind, line: r.line });
+  }
+
+  // a script that merely contains the word "jnkie" (e.g. the delivered script's own config) but has no Junkie loader structure is not a loader
+  if (!references.length && !targets.length && !sdkLoaded) return null;
+
+  return {
+    ok: true,
+    service: 'Junkie (jnkie.com) key system',
+    parsed: !!ast,
+    sdkLoaded,
+    references,
+    secretsRedacted: secrets.length,
+    targets,
+    retrieval: targets.length
+      ? {
+        possible: true,
+        route: 'link-fetcher',
+        reason: 'The public script-download endpoint serves a published script by its public token and needs no key; it is fetched only when you ask, then analysed like any script.',
+        urls: targets.map((t) => t.url),
+      }
+      : {
+        possible: false,
+        route: sdkLoaded ? 'none' : 'manual',
+        reason: sdkLoaded
+          ? 'Only the SDK library load and/or a key-validation call were found; no public script token is present to build a download URL from. (The SDK library is the service’s own client runtime, not a user payload.)'
+          : 'No Junkie public script token could be read from this script.',
+      },
+    notes: [
+      'Public download: GET api.jnkie.com/api/v1/luascripts/public/<token>/download -> 302 to cdn.jnkie.com/<sha256>.lua -> the script.',
+      'Authentication and any paid-tier check are performed at run time by the delivered loader, not at download time.',
+      'check_key / get_key_link and the SDK library are the service’s client flow; they are not retrieval routes and are not used.',
+    ],
+  };
+}
+
+const text = (b) => (typeof b === 'string' ? b : new TextDecoder('latin1').decode(b));
+
+/**
+ * Validate a body retrieved from the Junkie download endpoint before it goes into the pipeline.
+ * @param {string|Uint8Array} body
+ * @param {string} [contentType]
+ * @returns {{ok:boolean, kind:string, reason:string}}
+ */
+export function validateContent(body, contentType = '') {
+  const s = text(body);
+  if (!s || !s.trim()) return { ok: false, kind: 'empty', reason: 'The endpoint returned an empty body.' };
+  // the documented error shape: HTTP 404 with application/json {"error":{"code":"script_not_found",...}}
+  const head = s.slice(0, 512).trimStart();
+  if (/application\/json/i.test(contentType) || (head.startsWith('{') && /"error"\s*:/.test(head) && /"code"\s*:/.test(head))) {
+    const cm = head.match(/"code"\s*:\s*"([^"]{0,64})"/);
+    return { ok: false, kind: 'api-error', reason: `The endpoint returned a JSON error (${cm ? cm[1] : 'an error'}), not a script.` };
+  }
+  if (/^\s*<(!doctype|html)/i.test(head)) return { ok: false, kind: 'html', reason: 'The endpoint returned a web page, not a script.' };
+  if (s.charCodeAt(0) === 27) return { ok: true, kind: 'bytecode', reason: 'A compiled Lua chunk (handed to the decompiler).' };
+  let ctrl = 0; const n = Math.min(s.length, 4096);
+  for (let i = 0; i < n; i++) { const c = s.charCodeAt(i); if (c < 9 || (c > 13 && c < 32)) ctrl++; }
+  if (n && ctrl / n > 0.05) return { ok: false, kind: 'binary', reason: 'The body is binary data that is not Lua text.' };
+  return { ok: true, kind: 'script', reason: 'A Lua script body.' };
+}

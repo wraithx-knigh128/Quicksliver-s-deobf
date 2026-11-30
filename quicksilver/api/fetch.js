@@ -10,6 +10,7 @@
 
 import crypto from 'node:crypto';
 import { normalizeUrl, safeGet, FetchRefused, authConfig } from './_lib/safe-fetch.js';
+import { validateContent as validateJunkie } from '../src/loader/junkie.js';
 
 const same = (a, b) => { const x = Buffer.from(String(a)); const y = Buffer.from(String(b)); return x.length === y.length && crypto.timingSafeEqual(x, y); };
 
@@ -38,9 +39,14 @@ export function createHandler({ fetchImpl = fetch, env = process.env } = {}) {
         if (!cfg.credentialFor(url)) throw new FetchRefused('No owner credential is configured for that address.', 403);
         credentialFor = cfg.credentialFor;
       }
-      const { bytes, type } = await safeGet(url, { fetchImpl, credentialFor });
+      const { bytes, type, url: finalUrl } = await safeGet(url, { fetchImpl, credentialFor });
       if (/text\/html/i.test(type)) throw new FetchRefused('That link is a web page, not a raw file. Open the page and copy the "Raw" link.', 415);
       if (!bytes.length) throw new FetchRefused('The link returned an empty file.', 422);
+      // Junkie public download: the body can be a JSON API error even on a 2xx; validate it is a script before handing it on.
+      if (/(^|\.)jnkie\.com$/.test(new URL(finalUrl || url).hostname.toLowerCase())) {
+        const v = validateJunkie(bytes, type);
+        if (!v.ok) throw new FetchRefused(`Junkie: ${v.reason}`, v.kind === 'api-error' ? 404 : 422);
+      }
       const last = url.pathname.split('/').filter(Boolean).pop() || 'download.lua';
       let decoded;
       try { decoded = decodeURIComponent(last); } catch { decoded = last; }   // a malformed %-escape is a name, not an error

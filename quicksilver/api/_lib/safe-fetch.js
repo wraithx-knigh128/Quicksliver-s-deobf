@@ -12,6 +12,10 @@ export const ALLOWED_HOSTS = new Set([
   'paste.ee',
   'cdn.discordapp.com',
   'media.discordapp.net',
+  // Junkie (jnkie.com) public script download: api.jnkie.com 302-redirects to cdn.jnkie.com. Both are needed so the one documented hop is
+  // followed. The download needs no key (a published script by its public token); see src/loader/junkie.js.
+  'api.jnkie.com',
+  'cdn.jnkie.com',
 ]);
 
 export class FetchRefused extends Error {

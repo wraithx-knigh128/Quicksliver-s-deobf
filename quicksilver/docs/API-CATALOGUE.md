@@ -79,9 +79,18 @@ only.
 | Authorised source retrieval | None documented. |
 | Integration | Recognition only (`luaprot` family, case 6). Sources: [luaprot docs index](https://context7.com/websites/luaprot_net/llms.txt?tokens=10000) (A, through an index). |
 
-### Platoboost, Work.ink, Junkie and similar key gates
+### Junkie (jnkie.com) key system — documented, public download route (implemented)
 
-No official developer documentation could be found. Search results were dominated by **bypass tools**, which were not used. These services gate a key behind ads or tasks; the script is delivered by the script's own loader. Status: research only. No integration, and none is warranted without documentation.
+| | |
+|---|---|
+| Purpose / API | A Roblox key system. A creator uploads a script; Junkie hosts it behind a **public token** and delivers it through a public endpoint. Key/paid-tier checks run at **run time inside the delivered loader**, not at download time. |
+| Documented + verified download | `GET https://api.jnkie.com/api/v1/luascripts/public/<token>/download` → **302** to `https://cdn.jnkie.com/<sha256>.lua` (content-addressed) → **200 `text/plain`** Lua. **No key, HWID, or executor identity is needed** — the SDK's `load_script()` "only requires `script_id`". Unknown token → **404 JSON** `{"error":{"code":"script_not_found",…}}`. Verified against the live API 2026-11-30. |
+| Authorised source retrieval | **Yes, case 2 (public).** The public download is retrieved through the existing public link fetcher (`api.jnkie.com`/`cdn.jnkie.com` on the allow-list). The SDK library (`jnkie.com/sdk/library.lua`), the `check_key`/`get_key_link` whitelist calls (`api.jnkie.com/api/v1/whitelist`), and the owner-only REST API (`api.jnkie.com/api/v2`, Bearer key) are the service's client/admin flow and are **not** used. |
+| Integration | Dedicated adapter `src/loader/junkie.js` (recognise, extract/validate token, build URL, validate content) + loader family + fetch hosts. Sources: `docs.jnkie.com` (read in full; see `docs/research/junkie.md`). Tests: `tests/xxxii-junkie.test.mjs`. |
+
+### Platoboost, Work.ink and similar ad-link key gates
+
+No official developer documentation could be found. Search results were dominated by **bypass tools**, which were not used. These services gate a key behind ads or tasks; the script is delivered by the script's own loader. Status: research only. No integration, and none is warranted without documentation. (Work.ink and Lootlabs also appear as monetisation *providers* inside Junkie, documented there only as link-provider configuration.)
 
 ---
 

@@ -24,6 +24,7 @@ import { walk } from '../core/walk.js';
 export const FETCHABLE_HOSTS = new Set([
   'raw.githubusercontent.com', 'gist.githubusercontent.com', 'github.com', 'gist.github.com', 'pastebin.com', 'rentry.co', 'paste.ee',
   'cdn.discordapp.com', 'media.discordapp.net',
+  'api.jnkie.com', 'cdn.jnkie.com',
 ]);
 
 /** The six accessibility cases of Prompt XVIII §II. */
@@ -48,6 +49,14 @@ export const LOADER_FAMILIES = [
     service: 'licensing',
     access: 'Serves protected scripts to its own loader after a key check (the loader passes `script_key`; the bootstrap caches its init script with writefile). Owners manage scripts and keys in their dashboard; no documented interface hands a protected script to a third party.',
     case: 6,
+  },
+  {
+    id: 'junkie', name: 'Junkie (jnkie.com) key system',
+    test: (h) => /(^|\.)jnkie\.com$/.test(h.host),
+    marker: (src) => /jnkie\.com\/sdk\/library\.lua/i.test(src) || /\/api\/v1\/luascripts\/public\/[0-9A-Za-z._-]{8,128}\/download\b/i.test(src),
+    service: 'licensing',
+    access: 'A key system. Its public script-download endpoint (api.jnkie.com/api/v1/luascripts/public/<token>/download, which 302-redirects to cdn.jnkie.com) serves a published script to anyone who holds the public token — no key — so that payload is retrievable through the documented public route. Authentication and any paid-tier check happen at run time inside the delivered loader, not at download time. The SDK library and the check_key / get_key_link calls are the service’s own client flow and are not retrieval routes. See src/loader/junkie.js.',
+    case: 2,
   },
   {
     id: 'panda-keys', name: 'Panda Development key system',
