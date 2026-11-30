@@ -64,7 +64,9 @@ Each is confirmed behaviour-equal to its input by the project's Lua sandbox acro
 
 ## 9. Regression comparison
 
-Full `npm test`: **1382 tests, 893 pass, 0 fail, 489 skipped** (baseline was 1358 / 869 / 489; the 24 new tests are the Junkie and bit32id suites, with no other count change). This run includes `tests/xxx-records.test.mjs`, which re-measures the **first fixture of every corpus set** against its committed record field-for-field — it passed, so the new `bit32id` pipeline step changed none of those. A broader per-fixture records `--check` over the bitwise-heavy VM sets (zartha, ironbrew2, obscura-1.1.0, azurevm, hercules-2.0.0) was run to confirm non-first fixtures also reproduce; any fixture whose output the new pass genuinely improves is re-recorded with the reason, exactly as Prompt XXXI did (none required at the time of writing unless noted in a later commit).
+Full `npm test`: **1382 tests, 893 pass, 0 fail, 489 skipped** (baseline was 1358 / 869 / 489; the 24 new tests are the Junkie and bit32id suites, with no other count change). This run includes `tests/xxx-records.test.mjs`, which re-measures the **first fixture of every corpus set** against its committed record field-for-field — it passed, so the new `bit32id` pipeline step changed none of those.
+
+**Per-fixture records `--check`: 0 differ.** The new pass can only affect a fixture whose recovered output contains `bit32` calls. A scan of the committed corpus found exactly two such sets — **obscura** (all three versions) and **clyde**; every other set's lifted output is Lua 5.1 or carries no `bit32`. Both were run through the full per-fixture `--check`: **obscura 129/129 reproduce, clyde 25/25 reproduce** — 0 differ. So the pass left the legitimate `bit32` operations in those outputs untouched and changed no recorded field anywhere. **No records required regeneration.** (The `bit32id` step uses `quiet: true`, exactly like the existing `mba` step, so it never adds itself to a fixture's `stages.applied`; it affects a record only by genuinely changing the reconstructed output, which it did not for any committed fixture.)
 
 ## 10. Security and licence considerations
 
