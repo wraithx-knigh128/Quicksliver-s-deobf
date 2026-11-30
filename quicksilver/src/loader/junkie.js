@@ -66,6 +66,30 @@ const memberKey = (node) => {
   return null;
 };
 
+// A cdn.jnkie.com UI-library URL (the service's own client runtime loaded by a UI loader), e.g. cdn.jnkie.com/SakuraUI.lua. Not the
+// content-addressed public-download CDN object (<sha256>.lua, reached only via the 302 from the download endpoint).
+const UI_LIBRARY_RE = /https?:\/\/cdn\.jnkie\.com\/([A-Za-z0-9._-]+\.lua)\b/i;
+const isSha256Lua = (name) => /^[0-9a-f]{64}\.lua$/i.test(name);
+const ANTITAMPER_RE = /JNKIE Loader|tampering or debugging of protected scripts|global blacklist from JNKIE/i;
+
+// Read the named string/number fields of a `{ Service = "x", Identifier = "y", ... }` table (the readable loader config). Values are the
+// loader's own configuration; per docs.jnkie.com these are not private credentials ("these values are not private API credentials").
+function tableConfig(node) {
+  const t = unparen(node);
+  if (!t || t.type !== 'Table' || !Array.isArray(t.fields)) return null;
+  const out = {};
+  for (const f of t.fields) {
+    let key = null;
+    if (f.kind === 'named') key = f.key;
+    else if (f.kind === 'keyed' && unparen(f.key).type === 'String') key = unparen(f.key).value;
+    if (!key) continue;
+    const v = unparen(f.value);
+    if (v.type === 'String') out[key] = v.value;
+    else if (v.type === 'Number') out[key] = v.value;
+  }
+  return Object.keys(out).length ? out : null;
+}
+
 /**
  * Analyse a script for Junkie references.
  * @param {string} source binary string
@@ -85,6 +109,8 @@ export function analyzeJunkie(source) {
   let sdkLoaded = false;
   let scriptIdToken = null;
   let scriptIdLine = null;
+  let uiLoader = false;
+  let launchConfig = null;
 
   if (ast) {
     // collect simple `local x = "..."` bindings for one level of indirection (local id = "..."; J.script_id = id)
@@ -102,7 +128,18 @@ export function analyzeJunkie(source) {
         const url = STR(n.args && n.args[0]);
         if (url && /jnkie\.com\/sdk\/library\.lua/i.test(url)) { sdkLoaded = true; add({ kind: 'sdk-library', token: null, line: n.line || null, url: SDK_URL }); }
         if (url) { const m = url.match(DOWNLOAD_URL_RE); if (m) add({ kind: 'download-url', token: m[1], line: n.line || null, url: buildDownloadUrl(m[1]) }); }
+        // a cdn.jnkie.com UI library (the client runtime a UI loader loads), but not the content-addressed <sha256>.lua download object
+        if (url) { const u = url.match(UI_LIBRARY_RE); if (u && !isSha256Lua(u[1])) { sdkLoaded = true; add({ kind: 'ui-library', token: null, line: n.line || null, url: u[0], lib: u[1] }); } }
       }
+      // the UI-loader launch call: X:LaunchJunkie({ Service = ..., Identifier = ..., Provider = ... })
+      if (n.type === 'MethodCall' && n.name === 'LaunchJunkie') {
+        uiLoader = true;
+        const cfg = tableConfig(n.args && n.args[0]);
+        if (cfg && !launchConfig) launchConfig = cfg;
+        add({ kind: 'launch', token: null, line: n.line || null, config: cfg });
+      }
+      // the appended anti-tamper guard block: a `do ... end` that carries the JNKIE tamper-warning template
+      if (n.type === 'Do' && ANTITAMPER_RE.test(JSON.stringify(n))) add({ kind: 'anti-tamper', token: null, line: n.line || null });
       // assignment to .script_id and redaction of .script_key / SCRIPT_KEY
       if (n.type === 'Assign' && Array.isArray(n.targets) && Array.isArray(n.values)) {
         n.targets.forEach((t, i) => {
@@ -143,33 +180,55 @@ export function analyzeJunkie(source) {
   // a script that merely contains the word "jnkie" (e.g. the delivered script's own config) but has no Junkie loader structure is not a loader
   if (!references.length && !targets.length && !sdkLoaded) return null;
 
+  const antiTamper = references.some((r) => r.kind === 'anti-tamper');
+
+  let retrieval;
+  if (targets.length) {
+    retrieval = {
+      possible: true,
+      route: 'link-fetcher',
+      reason: 'The public script-download endpoint serves a published script by its public token and needs no key; it is fetched only when you ask, then analysed like any script.',
+      urls: targets.map((t) => t.url),
+    };
+  } else if (uiLoader) {
+    // the UI-loader form (X:LaunchJunkie{...}): the readable config IS the user's source. The protected script is delivered at run time by
+    // LaunchJunkie, after the loader's own key/HWID check, and is not present in this file (the server-side-payload pattern). It is not fetched.
+    retrieval = {
+      possible: false,
+      route: 'none',
+      reason: 'A Junkie UI loader (X:LaunchJunkie{...}). The configuration in this file is the user’s own readable source; the protected script is delivered at run time by LaunchJunkie after the loader’s key/HWID check, so it is not in this file and is not retrieved with a key.',
+    };
+  } else {
+    retrieval = {
+      possible: false,
+      route: sdkLoaded ? 'none' : 'manual',
+      reason: sdkLoaded
+        ? 'Only the SDK library load and/or a key-validation call were found; no public script token is present to build a download URL from. (The SDK library is the service’s own client runtime, not a user payload.)'
+        : 'No Junkie public script token could be read from this script.',
+    };
+  }
+
+  const notes = [
+    'Public download: GET api.jnkie.com/api/v1/luascripts/public/<token>/download -> 302 to cdn.jnkie.com/<sha256>.lua -> the script.',
+    'Authentication and any paid-tier check are performed at run time by the delivered loader, not at download time.',
+    'check_key / get_key_link and the SDK library are the service’s client flow; they are not retrieval routes and are not used.',
+  ];
+  if (uiLoader) notes.push('A UI loader loads a cdn.jnkie.com UI library and calls :LaunchJunkie{Service, Identifier, Provider} (public config, not credentials); the protected script is delivered at run time, not in the file.');
+  if (antiTamper) notes.push('An appended do...end anti-tamper guard was identified by its JNKIE warning template. It is reported, not removed or bypassed: it reads getgenv().SCRIPT_KEY and uses the executor’s own HTTP/Kick, so disabling it is neither a reconstruction of the user’s program nor within scope.');
+
   return {
     ok: true,
     service: 'Junkie (jnkie.com) key system',
     parsed: !!ast,
     sdkLoaded,
+    uiLoader,
+    config: launchConfig,
+    antiTamper,
     references,
     secretsRedacted: secrets.length,
     targets,
-    retrieval: targets.length
-      ? {
-        possible: true,
-        route: 'link-fetcher',
-        reason: 'The public script-download endpoint serves a published script by its public token and needs no key; it is fetched only when you ask, then analysed like any script.',
-        urls: targets.map((t) => t.url),
-      }
-      : {
-        possible: false,
-        route: sdkLoaded ? 'none' : 'manual',
-        reason: sdkLoaded
-          ? 'Only the SDK library load and/or a key-validation call were found; no public script token is present to build a download URL from. (The SDK library is the service’s own client runtime, not a user payload.)'
-          : 'No Junkie public script token could be read from this script.',
-      },
-    notes: [
-      'Public download: GET api.jnkie.com/api/v1/luascripts/public/<token>/download -> 302 to cdn.jnkie.com/<sha256>.lua -> the script.',
-      'Authentication and any paid-tier check are performed at run time by the delivered loader, not at download time.',
-      'check_key / get_key_link and the SDK library are the service’s client flow; they are not retrieval routes and are not used.',
-    ],
+    retrieval,
+    notes,
   };
 }
 

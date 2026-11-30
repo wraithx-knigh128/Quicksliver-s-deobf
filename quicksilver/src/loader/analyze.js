@@ -19,6 +19,7 @@
 
 import { parse } from '../core/parser.js';
 import { walk } from '../core/walk.js';
+import { analyzeJunkie } from './junkie.js';
 
 /** Hosts the deployment's link fetcher (/api/fetch) will read from; kept equal to api/_lib/safe-fetch.js ALLOWED_HOSTS (a test checks it). */
 export const FETCHABLE_HOSTS = new Set([
@@ -338,11 +339,18 @@ export function analyzeLoader(source, options = {}) {
   const isLoader = requests.length > 0;
   const { primary, also, explanation } = decideCase({ requests, families, auth, payload, arch, isLoader });
 
+  // Attach the dedicated Junkie analysis (config, UI-loader form, anti-tamper guard, retrieval verdict) when this is a Junkie loader, so the
+  // Loader view shows the family-specific understanding rather than only the generic host-based recognition (src/loader/junkie.js). Guarded so
+  // a fault in the family-specific analysis can never break the generic loader analysis.
+  let junkie = null;
+  if (families.some((f) => f.id === 'junkie')) { try { junkie = analyzeJunkie(source); } catch { junkie = null; } }
+
   return {
     ok: true, parsed: true, isLoader, stage: options.depth || 0, origin: options.origin || null,
     requests, architectures: arch, families,
     auth: { required: auth.some((m) => m.kind !== 'device-binding') || families.some((f) => f.service === 'licensing'), deviceBound: auth.some((m) => m.kind === 'device-binding'), markers: auth },
     payload, case: { n: primary, ...CASES[primary] }, alsoApplies: also.map((n) => ({ n, ...CASES[n] })), explanation,
+    ...(junkie ? { junkie } : {}),
   };
 }
 
