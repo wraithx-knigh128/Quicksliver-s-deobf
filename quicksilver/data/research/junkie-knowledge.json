@@ -1,0 +1,350 @@
+{
+  "schema": 1,
+  "topic": "junkie",
+  "title": "Junkie (jnkie.com) key system: how a published script is built, delivered and protected, and what an analysis tool can legitimately do with it",
+  "updated": "2026-12-01",
+  "milestone": "Prompt XXXIV",
+  "howToRead": "Every entry has a status: verified (observed directly and reproducible), documented (stated by the vendor or by a library author in public documentation), inferred (follows from verified/documented facts but was not observed), unverified (a claim someone made; no evidence in hand), unknown (a question the evidence cannot yet answer). Nothing marked inferred, unverified or unknown may be reported as established. No third-party script bytes, tokens, service names or identifiers are stored here.",
+  "entries": [
+    {
+      "id": "arch-public-download",
+      "kind": "architecture",
+      "title": "The public download is a 302 to a content-addressed CDN object",
+      "claim": "GET api.jnkie.com/api/v1/luascripts/public/<token>/download answers 302 with a Location of https://cdn.jnkie.com/<sha256>.lua, which answers 200 text/plain with the script text; the object name is the SHA-256 of its content. An unknown token answers 404 application/json with an error object (code script_not_found). No key, HWID or executor identity is sent or needed.",
+      "status": "verified",
+      "evidence": [
+        { "type": "observation", "ref": "docs/research/junkie.md", "note": "live requests, 2026-11-30 and 2026-12-01, five tokens (two supplied samples, one from the supplied screenshot, one unknown)" },
+        { "type": "test", "ref": "tests/xxxii-junkie.test.mjs", "note": "302 -> CDN -> script, and the JSON error body rejected" }
+      ],
+      "applicability": "Retrieval of a published script by its public token. Not a route to the creator's program.",
+      "reproducible": true
+    },
+    {
+      "id": "arch-file-composition",
+      "kind": "architecture",
+      "title": "A published script is the creator's UI Source followed by Junkie's protected loader",
+      "claim": "Junkie places the creator's UI Source first and its own protected loader after it; UI Source must wait for the user, set getgenv().SCRIPT_KEY and finish before the protected loader can authenticate. The protected loader performs its own authentication.",
+      "status": "documented",
+      "evidence": [
+        { "type": "doc", "ref": "docs.jnkie.com/roblox-sdk/inline-ui.md", "note": "lines 5, 7, 62, 78" },
+        { "type": "doc", "ref": "docs.jnkie.com/roblox-sdk/public-sdk.md", "note": "lines 183, 192" },
+        { "type": "observation", "ref": "src/recover/junkie.js", "note": "all three real files observed have exactly this shape: configuration statements, then one top-level do..end block carrying a tamper-warning template" }
+      ],
+      "applicability": "Explains why the downloaded file contains a UI and a stub but not the creator's program.",
+      "reproducible": true
+    },
+    {
+      "id": "arch-original-code-server-side",
+      "kind": "architecture",
+      "title": "The creator's program (Original Code) is held server-side and handed over after authentication",
+      "claim": "Junkie injects the JD_* locals into Original Code after authentication; Original Code is separate from UI Source, which is public code. The program is therefore not in the downloaded file.",
+      "status": "documented",
+      "evidence": [
+        { "type": "doc", "ref": "docs.jnkie.com/roblox-sdk/runtime-variables.md", "note": "lines 5, 7" },
+        { "type": "doc", "ref": "docs.jnkie.com/roblox-sdk/inline-ui.md", "note": "lines 5, 7, 81-93" }
+      ],
+      "applicability": "Static analysis of the downloaded file cannot recover the creator's program; only its owner, who holds it, can supply it.",
+      "reproducible": "partial"
+    },
+    {
+      "id": "arch-stub-fixed-structure",
+      "kind": "architecture",
+      "title": "The protected-loader stub is one fixed program with a single per-build data field",
+      "claim": "Across three unrelated hubs the stub has identical tree structure (83 string literals, 17 numeric literals, 152 names) and differs in exactly one string literal of 129 characters; no number and no name differs.",
+      "status": "verified",
+      "evidence": [
+        { "type": "observation", "ref": "src/compare/differential.js compareBuilds", "note": "pairwise over three public downloads; counts only, values not reported" },
+        { "type": "test", "ref": "tests/xxxiv-differential.test.mjs", "note": "compareBuilds on a synthetic two-build template" }
+      ],
+      "applicability": "A stub can be recognised by structure, and what is per-script about it is one string. What that string is has not been investigated (it would mean decoding the stub).",
+      "reproducible": true
+    },
+    {
+      "id": "arch-external-loader-gate",
+      "kind": "architecture",
+      "title": "In the external-loader pattern the hub's own script address sits in plain text behind a client-side key UI",
+      "claim": "The documented UI-library integration calls the hub author's code from an OnSuccess callback after key validation, so that script's address is in the file. The vendor's own documentation says such a loader is client code whose checks can be changed by whoever runs it, and tells authors to keep protected features in Original Code.",
+      "status": "documented",
+      "evidence": [
+        { "type": "doc", "ref": "docs.jnkie.com/roblox-sdk/external-loader.md", "note": "line 90" },
+        { "type": "doc", "ref": "UI library README (SakuraUI), sections 1 and 10", "note": "OnSuccess is called after successful key or keyless validation; the script is loaded from it" }
+      ],
+      "applicability": "Why a tool that merely reads the downloaded file can appear to 'get' a hub's script for hubs built this way, without defeating any protection. The pipeline still does not fetch such addresses automatically (rule-gated-address).",
+      "reproducible": true
+    },
+    {
+      "id": "arch-ui-libraries",
+      "kind": "architecture",
+      "title": "The UI libraries are third-party open-source key-entry UIs that call the public SDK",
+      "claim": "LaunchJunkie loads the public SDK, applies Service/Identifier/Provider, requests the Get Key URL and validates entered or stored keys through Junkie.check_key. It does not call load_script itself. One library repository carries an MIT licence; the other carries no licence file.",
+      "status": "documented",
+      "evidence": [
+        { "type": "doc", "ref": "UI library README (SakuraUI), sections 1, 2, 14", "note": "also confirms the SDK defaults and the load_script download address" },
+        { "type": "doc", "ref": "UI library repository (Arqel)", "note": "README and MIT LICENSE" }
+      ],
+      "applicability": "Library names appear in the loader URL and header comments, and their READMEs document the configuration. Facts only are used here; no README text is copied (one has no licence).",
+      "reproducible": true,
+      "licence": "Arqel repository: MIT. SakuraUI repository: no licence file found (all rights reserved by default)."
+    },
+    {
+      "id": "arch-sdk-surface",
+      "kind": "architecture",
+      "title": "The public SDK surface",
+      "claim": "jnkie.com/sdk/library.lua returns a table with check_key, get_key_link and load_script. check_key and get_key_link use api.jnkie.com/api/v1/whitelist; load_script downloads the public download address for script_id. check_key is not read-only: it can bind a key to a device and start an expiry timer.",
+      "status": "documented",
+      "evidence": [
+        { "type": "doc", "ref": "docs.jnkie.com/roblox-sdk/public-sdk.md and configuration-for-sdk.md", "note": "read in full" },
+        { "type": "doc", "ref": "UI library README (SakuraUI), section 14", "note": "independently lists the same defaults" }
+      ],
+      "applicability": "Defines what the adapter must never call (check_key, get_key_link, the whitelist endpoints).",
+      "reproducible": true
+    },
+    {
+      "id": "arch-owner-api-no-content",
+      "kind": "architecture",
+      "title": "The published owner REST API returns no script content or loader",
+      "claim": "The vendor's OpenAPI specifications (34 operations under api.jnkie.com/api/v2, Bearer key) manage keys, services, providers, integrations, HWID bans and live users; none returns a script's content or loader. The only script-keyed operation is GET /live-users/{scriptId}.",
+      "status": "verified",
+      "evidence": [
+        { "type": "observation", "ref": "docs.jnkie.com/rest-api/*.md", "note": "operations enumerated from the embedded OpenAPI documents" }
+      ],
+      "applicability": "There is no documented authorised route to a creator's program through the API; the owner already holds it.",
+      "reproducible": true
+    },
+    {
+      "id": "arch-build-step",
+      "kind": "architecture",
+      "title": "Scripts are built; build-time macros exist",
+      "claim": "The vendor documents build-time macros (JD_NOTIFY) and says the build rejects LPH_* identifiers inside one, and that older downloaded scripts need a rebuild to receive new runtime locals. LPH_* is the macro namespace of the Luraph obfuscator, which other obfuscators also accept for compatibility; which obfuscator, if any, Junkie's build runs is not established.",
+      "status": "inferred",
+      "evidence": [
+        { "type": "doc", "ref": "docs.jnkie.com/roblox-sdk/runtime-variables.md", "note": "lines 57, 275, 343" },
+        { "type": "doc", "ref": "MoonVeil compatibility notes and Voltils macros page", "note": "third-party documentation of LPH_* handling; neither is Luraph's own documentation" }
+      ],
+      "applicability": "Do not name an obfuscator for Junkie builds.",
+      "reproducible": false
+    },
+    {
+      "id": "fp-ui-loader",
+      "kind": "fingerprint",
+      "title": "UI-loader form",
+      "claim": "local X = loadstring(game:HttpGet(\"https://cdn.jnkie.com/<UILib>.lua\"))(); configuration assignments; X:LaunchJunkie({ Service, Identifier, Provider }). The CDN library name is not a 64-hex content hash.",
+      "status": "verified",
+      "evidence": [ { "type": "test", "ref": "tests/xxxiii-junkie-loader.test.mjs", "note": "synthetic and real samples" } ],
+      "applicability": "analyzeJunkie: uiLoader, config, ui-library reference.",
+      "reproducible": true
+    },
+    {
+      "id": "fp-sdk-form",
+      "kind": "fingerprint",
+      "title": "The SDK form of a Junkie loader",
+      "claim": "loadstring(game:HttpGet(\"https://jnkie.com/sdk/library.lua\"))() followed by Junkie.service / identifier / provider assignments and check_key / get_key_link / load_script calls, usually inside the hub's own key UI.",
+      "status": "verified",
+      "evidence": [ { "type": "test", "ref": "tests/xxxii-junkie.test.mjs", "note": "synthetic forms; a real SDK-form hub was also analysed locally" } ],
+      "applicability": "analyzeJunkie: sdk-library, key-call, sdk-load_script.",
+      "reproducible": true
+    },
+    {
+      "id": "fp-protected-loader-stub",
+      "kind": "fingerprint",
+      "title": "Protected-loader stub",
+      "claim": "A top-level do...end block, last in the file, carrying a tamper-warning template (JNKIE Loader ... tampering or debugging of protected scripts ... global blacklist), about 511 AST nodes and a single 2523-character line in the source. It reads getgenv, SCRIPT_KEY, the executor's HTTP functions and loadstring, and can kick the player. Its structure is the same in every observed build.",
+      "status": "verified",
+      "evidence": [
+        { "type": "observation", "ref": "tests/xxxiv-junkie-mechanism.test.mjs", "note": "two supplied samples and a third public build, structure measured" },
+        { "type": "test", "ref": "src/recover/junkie.js findProtectedLoader", "note": "recognised by template, searched from the end of the file" }
+      ],
+      "applicability": "A stub whose template text is encoded or changed would not be recognised and would fall back to the generic passes.",
+      "reproducible": true
+    },
+    {
+      "id": "fp-header-docs",
+      "kind": "fingerprint",
+      "title": "Header comments naming the UI library's documentation",
+      "claim": "A leading '-- Docs' comment followed by a GitHub URL for the UI library is common; it is extracted by analyzeJunkie. The pipeline does not recover comments, so the link survives only in the analysis.",
+      "status": "verified",
+      "evidence": [ { "type": "test", "ref": "tests/xxxiv-junkie-mechanism.test.mjs", "note": "header docs extracted on both real samples" } ],
+      "applicability": "Points to a library's own documentation for the configuration fields.",
+      "reproducible": true
+    },
+    {
+      "id": "rule-hold-out-stub",
+      "kind": "rule",
+      "title": "Hold the protected-loader stub out of the generic passes and restore it unchanged",
+      "claim": "The stub is vendor delivery code, not the user's program. It is removed from the tree before the passes run and put back, counted from the end, before printing. It is held out only when it reads no local declared outside it and no global the rest of the file assigns (free-name analysis through the scope analyser); otherwise the file is processed as before and the step says why.",
+      "status": "verified",
+      "evidence": [
+        { "type": "test", "ref": "tests/xxxiv-junkie-mechanism.test.mjs", "note": "held out, not held out, own-locals-may-collide, assigned-global, position restore, real samples AST-identical" }
+      ],
+      "applicability": "src/recover/junkie.js, hooked in src/recover/pipeline.js. General idea reusable for any vendor-added protection region that is not the user's program.",
+      "reproducible": true
+    },
+    {
+      "id": "rule-no-client-runtime-fetch",
+      "kind": "rule",
+      "title": "A service's client runtime is not fetched or reconstructed automatically",
+      "claim": "The SDK library, the UI library and the whitelist endpoints are the service's own client code. The documented public download and its content-addressed CDN objects remain retrievable. Same boundary as for other services' client runtimes.",
+      "status": "verified",
+      "evidence": [ { "type": "test", "ref": "tests/xxxiv-junkie-mechanism.test.mjs", "note": "retrieval policy; a pasted run fetches nothing; a URL run fetches only the download" } ],
+      "applicability": "src/loader/junkie.js retrievalPolicy, applied in src/loader/analyze.js.",
+      "reproducible": true
+    },
+    {
+      "id": "rule-gated-address",
+      "kind": "rule",
+      "title": "An address inside the key UI's success callback is behind a key gate and is not followed automatically",
+      "claim": "Addresses loaded from an OnSuccess callback (assignment or table field) get the owner route. Ordinary dependencies outside the callback keep the generic rules.",
+      "status": "verified",
+      "evidence": [ { "type": "test", "ref": "tests/xxxiv-junkie-mechanism.test.mjs", "note": "assignment and table forms; a dependency outside the callback stays retrievable" } ],
+      "applicability": "The vendor notes such a gate is client-side; that is not a reason to fetch around a key check.",
+      "reproducible": true
+    },
+    {
+      "id": "rule-payload-unavailable",
+      "kind": "rule",
+      "title": "When a dedicated reader establishes the program is not in the file, retrieval does not change the verdict",
+      "claim": "A step that records programInFile:false makes the verdict 'payload unavailable' whether the file was pasted or retrieved, with that step's own reason text.",
+      "status": "verified",
+      "evidence": [ { "type": "test", "ref": "tests/xxxiv-junkie-mechanism.test.mjs", "note": "pasted and by-URL runs agree; the LuaQ suite is unchanged" } ],
+      "applicability": "src/validate/evidence.js, src/validate/outcome.js.",
+      "reproducible": true
+    },
+    {
+      "id": "rule-bit32-parent-context",
+      "kind": "rule",
+      "title": "A bit32 wrapper that reduces to a bare operand may be replaced only where the parent coerces that operand to uint32",
+      "claim": "band/bor/bxor/btest coerce every operand, bnot its operand, shifts/rotates/extract/count*/byteswap their first, replace its first two; a shift count is read as an integer and is not coerced. The rewrite is applied at the parent per position and verified by exact evaluation modulo 2^32.",
+      "status": "verified",
+      "evidence": [
+        { "type": "source", "ref": "luau-lang/luau VM/src/lbitlib.cpp (MIT)", "note": "lines 24, 47, 57, 64, 94, 99, 104-105, 121, 161, 171-172, 183, 199" },
+        { "type": "test", "ref": "tests/xxxiv-bit32id-context.test.mjs", "note": "sandbox reference on nine input vectors including negative and above 2^32" }
+      ],
+      "applicability": "src/passes/bit32id.js. Reference is the project's sandbox and the Luau source, not a real Luau binary.",
+      "reproducible": true,
+      "licence": "Luau: MIT. No code copied."
+    },
+    {
+      "id": "rule-cosmetic-vs-content",
+      "kind": "rule",
+      "title": "Compare cosmetic differences, content differences and behaviour separately",
+      "claim": "Names, comments, layout, number radix and parentheses are cosmetic. A function, call, value, branch or call order the other program lacks is a content difference, which may or may not change behaviour; only a run decides that. A shape-identical result is not thereby equivalent.",
+      "status": "verified",
+      "evidence": [
+        { "type": "test", "ref": "tests/xxxiv-differential.test.mjs", "note": "calibration against the committed per-fixture records: agreement on reconstructed and partial fixtures; a validated VM lift with differing function shape; a validated fixture whose strings differ from the original" }
+      ],
+      "applicability": "src/compare/differential.js; tools/compare/bench.mjs for a repeatable benchmark.",
+      "reproducible": true,
+      "licence": "AST differencing background: Falleri et al., ASE 2014 (GumTree). No code adopted."
+    },
+    {
+      "id": "pattern-generic-passes-rewrote-stub",
+      "kind": "failure-pattern",
+      "title": "The generic passes reconstructed the vendor stub as if it were the user's obfuscated program",
+      "claim": "Before Prompt XXXIV the stub was renamed, folded and unwrapped (after the run it could no longer be recognised in the output), and the verdict read 'partially reconstructed' because of its local names. Fixed by the hold-out rule.",
+      "status": "verified",
+      "evidence": [ { "type": "observation", "ref": "docs/REPORT-XXXIV.md", "note": "before/after on both samples" } ],
+      "applicability": "Any vendor-appended protection block in a file that otherwise holds the user's own code.",
+      "reproducible": true
+    },
+    {
+      "id": "pattern-client-runtime-fetched",
+      "kind": "failure-pattern",
+      "title": "Adding a host to the fetch allow-list made its client runtime a followed dependency",
+      "claim": "Adding cdn.jnkie.com to the allow-list (Prompt XXXII) made the pipeline retrieve and reconstruct the UI library of every pasted Junkie loader, contradicting the earlier classification. Fixed by retrievalPolicy. Lesson: an allow-list entry is a retrieval decision for every request on that host.",
+      "status": "verified",
+      "evidence": [ { "type": "observation", "ref": "docs/REPORT-XXXIV.md", "note": "fetch attempts per run: 1 -> 0 (pasted), 2 -> 1 (by URL)" } ],
+      "applicability": "Any family whose host is added to the allow-list.",
+      "reproducible": true
+    },
+    {
+      "id": "pattern-string-text-rewritten",
+      "kind": "failure-pattern",
+      "title": "An obfuscator rewrote text inside string literals; a behaviour run against the obfuscated input cannot see it",
+      "claim": "For one corpus fixture the recovered program prints the same as the obfuscated script (recorded 'validated') yet three string values differ from the authorised original, because the obfuscator renamed identifier-like text inside those strings. The differential comparison reports it; the behaviour check cannot.",
+      "status": "verified",
+      "evidence": [ { "type": "test", "ref": "tests/xxxiv-differential.test.mjs", "note": "calibration on simple_html/s01_minify_basic__default" } ],
+      "applicability": "'Validated' against the input is weaker than 'validated' against the original.",
+      "reproducible": true
+    },
+    {
+      "id": "pattern-comments-not-recovered",
+      "kind": "failure-pattern",
+      "title": "Comments are not recovered",
+      "claim": "The creator's comments, including the documentation link in a Junkie header, are dropped by the pipeline by design and stated in its report header; header documentation links are extracted into the loader analysis instead.",
+      "status": "verified",
+      "evidence": [ { "type": "test", "ref": "tests/xxxiv-junkie-mechanism.test.mjs", "note": "creator statements identical once comments are stripped on both sides" } ],
+      "applicability": "Limitation, not a defect.",
+      "reproducible": true
+    },
+    {
+      "id": "test-case-two-samples",
+      "kind": "test-case",
+      "title": "The two supplied Junkie loaders",
+      "claim": "Both are UI loaders (configuration, UI library from the CDN, LaunchJunkie, stub). Through the production pipeline: verdict 'payload unavailable', stub and creator statements AST-identical to the shipped file, zero fetches when pasted, one fetch (the public download) when pasted as a URL.",
+      "status": "verified",
+      "evidence": [ { "type": "test", "ref": "tests/xxxiv-junkie-mechanism.test.mjs", "note": "skipped with a reason when the git-ignored files are absent" } ],
+      "applicability": "tests/corpus/user-local/junkie/ (git-ignored).",
+      "reproducible": "partial"
+    },
+    {
+      "id": "ref-discord-evidence",
+      "kind": "reference",
+      "title": "What the supplied Discord screenshot demonstrates",
+      "claim": "The command shown is '!get <public download URL>' answered in 1.0 s with a file of about 26.40 KB whose opening statements match, line for line, the public download of that URL fetched independently (26,947 bytes today; about 86 bytes smaller than the attachment, consistent with a later update of the script or a small header; CRLF conversion is ruled out). That is retrieval. It is not evidence of deobfuscation or of obtaining a key-gated program.",
+      "status": "verified",
+      "evidence": [ { "type": "observation", "ref": "docs/research/discord-deobfuscator-comparison.md", "note": "size arithmetic and head comparison" } ],
+      "applicability": "What 'the Discord deobfuscator cracked it' can and cannot mean for this evidence.",
+      "reproducible": true
+    },
+    {
+      "id": "q-discord-capability",
+      "kind": "open-question",
+      "title": "What the Discord tool does beyond '!get'",
+      "claim": "Unknown. No source, documentation or public listing for the tool was found, and no output for the two supplied samples was provided.",
+      "status": "unknown",
+      "evidence": [ { "type": "observation", "ref": "docs/research/discord-deobfuscator-comparison.md", "note": "two searches, no match" } ],
+      "applicability": "Smallest artefact that resolves it: the exact command and the file the bot returned for one of the two supplied samples (or for any script the person owns), plus whether it needed or used a key.",
+      "reproducible": false
+    },
+    {
+      "id": "q-per-build-field",
+      "kind": "open-question",
+      "title": "What the single per-build string in the stub is",
+      "claim": "Unknown, and deliberately not investigated: establishing it would mean decoding the protected loader.",
+      "status": "unknown",
+      "evidence": [ { "type": "observation", "ref": "src/compare/differential.js compareBuilds", "note": "one string of 129 characters differs between builds" } ],
+      "applicability": "None for reconstruction of the user's own program.",
+      "reproducible": false
+    },
+    {
+      "id": "q-dashboard-code",
+      "kind": "open-question",
+      "title": "The dashboard's client-side code and network behaviour",
+      "claim": "Not retrievable by automation: the main site answers every automated request with a Cloudflare managed challenge, and its robots.txt publishes content signals (ai-train=no) and disallows Anthropic's agents. Not circumvented.",
+      "status": "unknown",
+      "evidence": [ { "type": "observation", "ref": "docs/research/website-analysis.md", "note": "headers and robots.txt read; challenge not attempted to be solved" } ],
+      "applicability": "Smallest artefact: from the person's own browser, the saved page or network log (HAR) of the public script-setup page with cookies and tokens removed.",
+      "reproducible": false
+    },
+    {
+      "id": "q-behaviour",
+      "kind": "open-question",
+      "title": "Behaviour of a Junkie-protected hub",
+      "claim": "Unverified. Running the protected stage needs a Roblox environment, an executor and an entitlement, and the stub is deliberately not run or emulated here.",
+      "status": "unverified",
+      "evidence": [ { "type": "observation", "ref": "docs/REPORT-XXXIV.md", "note": "classified unverified in every result" } ],
+      "applicability": "Resolved only by the owner running their own script in their own environment and supplying the observed behaviour.",
+      "reproducible": false
+    },
+    {
+      "id": "ref-sources",
+      "kind": "reference",
+      "title": "Sources used and their terms",
+      "claim": "docs.jnkie.com (robots content signals allow AI input; llms.txt invites agents); api.jnkie.com and cdn.jnkie.com (public download only, on user-supplied addresses, no enumeration; their robots.txt carries restrictive content signals, so nothing beyond user-requested single fetches was done); jnkie.com (landing page, robots.txt and sitemap only, before its policy was read; then stopped); luau-lang/luau lbitlib.cpp (MIT); Falleri et al. ASE 2014 (DOI 10.1145/2642937.2642982); two UI-library READMEs (facts only).",
+      "status": "verified",
+      "evidence": [ { "type": "observation", "ref": "docs/research/website-analysis.md", "note": "per-host policy table: each host's robots.txt was read and its content signals recorded" } ],
+      "applicability": "Respect for terms is part of the method, not an afterthought.",
+      "reproducible": true
+    }
+  ]
+}

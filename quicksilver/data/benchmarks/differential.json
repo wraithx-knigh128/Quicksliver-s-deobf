@@ -1,0 +1,4138 @@
+{
+ "schema": 1,
+ "comparatorVersion": 1,
+ "engineVersion": "1.0.0",
+ "perSet": 10,
+ "summary": {
+  "fixtures": 202,
+  "verdicts": {
+   "content-differences": 130,
+   "cosmetic-only": 72
+  },
+  "contentKinds": {
+   "functions": 124,
+   "calls": 105,
+   "strings": 108,
+   "numbers": 108,
+   "control-flow": 106,
+   "residual-obfuscation": 44,
+   "wrappers": 42
+  },
+  "meanF1": 0.6743
+ },
+ "rows": [
+  {
+   "id": "azurevm/s01_minify_basic__AzureGod15.lua",
+   "sha": "ad89c3f119e43eed",
+   "verdict": "content-differences",
+   "f1": 0.4977,
+   "fn": [
+    0,
+    4
+   ],
+   "content": [
+    "functions",
+    "calls",
+    "strings",
+    "numbers",
+    "control-flow"
+   ],
+   "cosmetic": [
+    "identifiers",
+    "comments",
+    "layout"
+   ],
+   "ms": 384
+  },
+  {
+   "id": "azurevm/s01_minify_basic__AzureGodUltra.lua",
+   "sha": "00477b71ea3445b8",
+   "verdict": "content-differences",
+   "f1": 0.4747,
+   "fn": [
+    0,
+    4
+   ],
+   "content": [
+    "functions",
+    "calls",
+    "strings",
+    "numbers",
+    "control-flow"
+   ],
+   "cosmetic": [
+    "identifiers",
+    "comments",
+    "layout"
+   ],
+   "ms": 441
+  },
+  {
+   "id": "azurevm/s01_minify_basic__Balanced.lua",
+   "sha": "7c753c0364c52bf4",
+   "verdict": "content-differences",
+   "f1": 0.2276,
+   "fn": [
+    0,
+    4
+   ],
+   "content": [
+    "functions",
+    "calls",
+    "strings",
+    "numbers",
+    "control-flow",
+    "residual-obfuscation"
+   ],
+   "cosmetic": [
+    "identifiers",
+    "layout"
+   ],
+   "ms": 859
+  },
+  {
+   "id": "azurevm/s01_minify_basic__Fast.lua",
+   "sha": "a134ce336b221db0",
+   "verdict": "content-differences",
+   "f1": 0.9826,
+   "fn": [
+    2,
+    4
+   ],
+   "content": [
+    "functions"
+   ],
+   "cosmetic": [
+    "identifiers",
+    "comments",
+    "layout"
+   ],
+   "ms": 69
+  },
+  {
+   "id": "azurevm/s01_minify_basic__Luraph.lua",
+   "sha": "b35d6848191d2ba8",
+   "verdict": "content-differences",
+   "f1": 0.9826,
+   "fn": [
+    2,
+    4
+   ],
+   "content": [
+    "functions"
+   ],
+   "cosmetic": [
+    "identifiers",
+    "comments",
+    "layout"
+   ],
+   "ms": 100
+  },
+  {
+   "id": "azurevm/s01_minify_basic__Luraph14.lua",
+   "sha": "96dbcd7506b4cabe",
+   "verdict": "content-differences",
+   "f1": 0.4977,
+   "fn": [
+    0,
+    4
+   ],
+   "content": [
+    "functions",
+    "calls",
+    "strings",
+    "numbers",
+    "control-flow"
+   ],
+   "cosmetic": [
+    "identifiers",
+    "comments",
+    "layout"
+   ],
+   "ms": 130
+  },
+  {
+   "id": "azurevm/s02_renamed_vars__AzureGod15.lua",
+   "sha": "b61cc5da90c21aa3",
+   "verdict": "content-differences",
+   "f1": 0.5207,
+   "fn": [
+    0,
+    3
+   ],
+   "content": [
+    "functions",
+    "calls",
+    "strings",
+    "numbers",
+    "control-flow"
+   ],
+   "cosmetic": [
+    "identifiers",
+    "comments",
+    "layout"
+   ],
+   "ms": 246
+  },
+  {
+   "id": "azurevm/s02_renamed_vars__AzureGodUltra.lua",
+   "sha": "25319aef1d601883",
+   "verdict": "content-differences",
+   "f1": 0.4725,
+   "fn": [
+    0,
+    3
+   ],
+   "content": [
+    "functions",
+    "calls",
+    "strings",
+    "numbers",
+    "control-flow"
+   ],
+   "cosmetic": [
+    "identifiers",
+    "comments",
+    "layout"
+   ],
+   "ms": 380
+  },
+  {
+   "id": "azurevm/s02_renamed_vars__Balanced.lua",
+   "sha": "b094fe7c073d2ee6",
+   "verdict": "content-differences",
+   "f1": 0.2378,
+   "fn": [
+    0,
+    3
+   ],
+   "content": [
+    "functions",
+    "calls",
+    "strings",
+    "numbers",
+    "control-flow",
+    "residual-obfuscation"
+   ],
+   "cosmetic": [
+    "identifiers",
+    "layout"
+   ],
+   "ms": 820
+  },
+  {
+   "id": "azurevm/s02_renamed_vars__Fast.lua",
+   "sha": "6f200afbfadfac28",
+   "verdict": "content-differences",
+   "f1": 0.9894,
+   "fn": [
+    2,
+    3
+   ],
+   "content": [
+    "functions"
+   ],
+   "cosmetic": [
+    "identifiers",
+    "comments",
+    "layout"
+   ],
+   "ms": 81
+  },
+  {
+   "id": "clyde/s01_minify_basic__rename.lua",
+   "sha": "bd9299a510cfb5d8",
+   "verdict": "cosmetic-only",
+   "f1": 1,
+   "fn": [
+    4,
+    4
+   ],
+   "content": [],
+   "cosmetic": [
+    "identifiers",
+    "comments",
+    "layout"
+   ],
+   "ms": 23
+  },
+  {
+   "id": "clyde/s01_minify_basic__strings-flow.lua",
+   "sha": "4905a0648f3c750d",
+   "verdict": "content-differences",
+   "f1": 0.7766,
+   "fn": [
+    4,
+    4
+   ],
+   "content": [
+    "functions",
+    "calls",
+    "strings",
+    "numbers",
+    "control-flow"
+   ],
+   "cosmetic": [
+    "identifiers",
+    "comments",
+    "layout"
+   ],
+   "ms": 40
+  },
+  {
+   "id": "clyde/s01_minify_basic__vm.lua",
+   "sha": "49061da88dd4f82b",
+   "verdict": "content-differences",
+   "f1": 0.0865,
+   "fn": [
+    0,
+    4
+   ],
+   "content": [
+    "functions",
+    "calls",
+    "strings",
+    "numbers",
+    "control-flow",
+    "wrappers",
+    "residual-obfuscation"
+   ],
+   "cosmetic": [
+    "identifiers",
+    "layout"
+   ],
+   "ms": 849
+  },
+  {
+   "id": "clyde/s02_renamed_vars__rename.lua",
+   "sha": "94498c0aa753f449",
+   "verdict": "cosmetic-only",
+   "f1": 1,
+   "fn": [
+    3,
+    3
+   ],
+   "content": [],
+   "cosmetic": [
+    "identifiers",
+    "comments",
+    "layout"
+   ],
+   "ms": 36
+  },
+  {
+   "id": "clyde/s02_renamed_vars__strings-flow.lua",
+   "sha": "c0094754862f3fd6",
+   "verdict": "content-differences",
+   "f1": 0.7821,
+   "fn": [
+    0,
+    3
+   ],
+   "content": [
+    "functions",
+    "calls",
+    "strings",
+    "numbers",
+    "control-flow"
+   ],
+   "cosmetic": [
+    "identifiers",
+    "comments",
+    "layout"
+   ],
+   "ms": 69
+  },
+  {
+   "id": "clyde/s02_renamed_vars__vm.lua",
+   "sha": "f2fa1b37bb61faa4",
+   "verdict": "content-differences",
+   "f1": 0.0993,
+   "fn": [
+    0,
+    3
+   ],
+   "content": [
+    "functions",
+    "calls",
+    "strings",
+    "numbers",
+    "control-flow",
+    "wrappers",
+    "residual-obfuscation"
+   ],
+   "cosmetic": [
+    "identifiers",
+    "layout"
+   ],
+   "ms": 825
+  },
+  {
+   "id": "clyde/s03_encoded_strings__rename.lua",
+   "sha": "3716ed444e83e307",
+   "verdict": "cosmetic-only",
+   "f1": 0.9785,
+   "fn": [
+    0,
+    0
+   ],
+   "content": [],
+   "cosmetic": [
+    "identifiers",
+    "comments",
+    "layout"
+   ],
+   "ms": 30
+  },
+  {
+   "id": "clyde/s03_encoded_strings__strings-flow.lua",
+   "sha": "c7eb2a3bad1c829b",
+   "verdict": "content-differences",
+   "f1": 0.6805,
+   "fn": [
+    0,
+    0
+   ],
+   "content": [
+    "functions",
+    "calls",
+    "strings",
+    "numbers",
+    "control-flow"
+   ],
+   "cosmetic": [
+    "identifiers",
+    "comments",
+    "layout"
+   ],
+   "ms": 44
+  },
+  {
+   "id": "clyde/s03_encoded_strings__vm.lua",
+   "sha": "09af134b3c48a26e",
+   "verdict": "content-differences",
+   "f1": 0.0516,
+   "fn": [
+    0,
+    0
+   ],
+   "content": [
+    "functions",
+    "calls",
+    "strings",
+    "numbers",
+    "control-flow",
+    "wrappers",
+    "residual-obfuscation"
+   ],
+   "cosmetic": [
+    "identifiers",
+    "layout"
+   ],
+   "ms": 811
+  },
+  {
+   "id": "clyde/s04_control_flow__rename.lua",
+   "sha": "d07c332db7b8ae5f",
+   "verdict": "cosmetic-only",
+   "f1": 1,
+   "fn": [
+    5,
+    5
+   ],
+   "content": [],
+   "cosmetic": [
+    "identifiers",
+    "comments",
+    "layout"
+   ],
+   "ms": 32
+  },
+  {
+   "id": "hercules/s01_minify_basic__balanced.lua",
+   "sha": "39fa724579c41c39",
+   "verdict": "content-differences",
+   "f1": 0.6412,
+   "fn": [
+    4,
+    4
+   ],
+   "content": [
+    "functions",
+    "calls",
+    "strings",
+    "numbers",
+    "control-flow"
+   ],
+   "cosmetic": [
+    "identifiers",
+    "comments",
+    "layout"
+   ],
+   "ms": 59
+  },
+  {
+   "id": "hercules/s01_minify_basic__heavy.lua",
+   "sha": "f6a2dab0745c3d45",
+   "verdict": "content-differences",
+   "f1": 0.6374,
+   "fn": [
+    4,
+    4
+   ],
+   "content": [
+    "functions",
+    "calls",
+    "strings",
+    "numbers",
+    "control-flow"
+   ],
+   "cosmetic": [
+    "identifiers",
+    "layout"
+   ],
+   "ms": 87
+  },
+  {
+   "id": "hercules/s01_minify_basic__light.lua",
+   "sha": "8aa6681d522a424a",
+   "verdict": "cosmetic-only",
+   "f1": 1,
+   "fn": [
+    4,
+    4
+   ],
+   "content": [],
+   "cosmetic": [
+    "identifiers",
+    "comments",
+    "layout"
+   ],
+   "ms": 25
+  },
+  {
+   "id": "hercules/s01_minify_basic__maximum.lua",
+   "sha": "71eb29dcb99d22e5",
+   "verdict": "content-differences",
+   "f1": 0.3067,
+   "fn": [
+    0,
+    4
+   ],
+   "content": [
+    "functions",
+    "calls",
+    "strings",
+    "numbers",
+    "control-flow",
+    "wrappers",
+    "residual-obfuscation"
+   ],
+   "cosmetic": [
+    "identifiers",
+    "layout"
+   ],
+   "ms": 1002
+  },
+  {
+   "id": "hercules/s01_minify_basic__mod-antitamper.lua",
+   "sha": "20eecddee02e07d7",
+   "verdict": "cosmetic-only",
+   "f1": 1,
+   "fn": [
+    4,
+    4
+   ],
+   "content": [],
+   "cosmetic": [
+    "layout"
+   ],
+   "ms": 62
+  },
+  {
+   "id": "hercules/s01_minify_basic__mod-bytecode_encoding.lua",
+   "sha": "1898250af4f1d2c9",
+   "verdict": "content-differences",
+   "f1": 0.3067,
+   "fn": [
+    0,
+    4
+   ],
+   "content": [
+    "functions",
+    "calls",
+    "strings",
+    "numbers",
+    "control-flow",
+    "wrappers",
+    "residual-obfuscation"
+   ],
+   "cosmetic": [
+    "identifiers",
+    "layout"
+   ],
+   "ms": 21
+  },
+  {
+   "id": "hercules/s01_minify_basic__mod-compressor.lua",
+   "sha": "19fd35790af3466f",
+   "verdict": "cosmetic-only",
+   "f1": 1,
+   "fn": [
+    4,
+    4
+   ],
+   "content": [],
+   "cosmetic": [
+    "layout"
+   ],
+   "ms": 29
+  },
+  {
+   "id": "hercules/s01_minify_basic__mod-control_flow.lua",
+   "sha": "89efb69a1e125689",
+   "verdict": "cosmetic-only",
+   "f1": 1,
+   "fn": [
+    4,
+    4
+   ],
+   "content": [],
+   "cosmetic": [
+    "layout"
+   ],
+   "ms": 32
+  },
+  {
+   "id": "hercules/s01_minify_basic__mod-dynamic_code.lua",
+   "sha": "129a082458505eae",
+   "verdict": "cosmetic-only",
+   "f1": 1,
+   "fn": [
+    4,
+    4
+   ],
+   "content": [],
+   "cosmetic": [
+    "comments",
+    "layout"
+   ],
+   "ms": 31
+  },
+  {
+   "id": "hercules/s01_minify_basic__mod-garbage_code.lua",
+   "sha": "78e9da645def00eb",
+   "verdict": "cosmetic-only",
+   "f1": 1,
+   "fn": [
+    4,
+    4
+   ],
+   "content": [],
+   "cosmetic": [
+    "layout"
+   ],
+   "ms": 37
+  },
+  {
+   "id": "hercules-1.5/s01_minify_basic__default.lua",
+   "sha": "bb950ccf893b4fe3",
+   "verdict": "content-differences",
+   "f1": 0.459,
+   "fn": [
+    2,
+    4
+   ],
+   "content": [
+    "functions",
+    "calls",
+    "strings",
+    "numbers",
+    "control-flow"
+   ],
+   "cosmetic": [
+    "identifiers",
+    "comments",
+    "layout"
+   ],
+   "ms": 268
+  },
+  {
+   "id": "hercules-1.5/s01_minify_basic__mod-StringToExpressions.lua",
+   "sha": "b340d1edfbf80f64",
+   "verdict": "content-differences",
+   "f1": 0.8143,
+   "fn": [
+    4,
+    4
+   ],
+   "content": [
+    "strings"
+   ],
+   "cosmetic": [
+    "comments",
+    "layout"
+   ],
+   "ms": 25
+  },
+  {
+   "id": "hercules-1.5/s01_minify_basic__mod-VirtualMachine.lua",
+   "sha": "bb35ffe2e291d809",
+   "verdict": "content-differences",
+   "f1": 0.7391,
+   "fn": [
+    2,
+    4
+   ],
+   "content": [
+    "functions",
+    "calls",
+    "strings",
+    "numbers",
+    "control-flow"
+   ],
+   "cosmetic": [
+    "identifiers",
+    "layout"
+   ],
+   "ms": 158
+  },
+  {
+   "id": "hercules-1.5/s01_minify_basic__mod-WrapInFunction.lua",
+   "sha": "4b6ea3f4942ae293",
+   "verdict": "cosmetic-only",
+   "f1": 1,
+   "fn": [
+    4,
+    4
+   ],
+   "content": [],
+   "cosmetic": [
+    "comments",
+    "layout"
+   ],
+   "ms": 22
+  },
+  {
+   "id": "hercules-1.5/s01_minify_basic__mod-bytecode_encoding.lua",
+   "sha": "a970ebd68b6e3683",
+   "verdict": "content-differences",
+   "f1": 0.3014,
+   "fn": [
+    0,
+    4
+   ],
+   "content": [
+    "functions",
+    "calls",
+    "strings",
+    "numbers",
+    "control-flow",
+    "wrappers",
+    "residual-obfuscation"
+   ],
+   "cosmetic": [
+    "identifiers",
+    "comments",
+    "layout"
+   ],
+   "ms": 17
+  },
+  {
+   "id": "hercules-1.5/s01_minify_basic__mod-compressor.lua",
+   "sha": "f04211918fccb7b2",
+   "verdict": "cosmetic-only",
+   "f1": 1,
+   "fn": [
+    4,
+    4
+   ],
+   "content": [],
+   "cosmetic": [
+    "layout"
+   ],
+   "ms": 20
+  },
+  {
+   "id": "hercules-1.5/s01_minify_basic__mod-control_flow.lua",
+   "sha": "bed2349c9ce4198f",
+   "verdict": "cosmetic-only",
+   "f1": 1,
+   "fn": [
+    4,
+    4
+   ],
+   "content": [],
+   "cosmetic": [
+    "layout"
+   ],
+   "ms": 22
+  },
+  {
+   "id": "hercules-1.5/s01_minify_basic__mod-garbage_code.lua",
+   "sha": "e75e29e2af095382",
+   "verdict": "cosmetic-only",
+   "f1": 1,
+   "fn": [
+    4,
+    4
+   ],
+   "content": [],
+   "cosmetic": [
+    "comments",
+    "layout"
+   ],
+   "ms": 21
+  },
+  {
+   "id": "hercules-1.5/s01_minify_basic__mod-opaque_predicates.lua",
+   "sha": "e5598ebe4078b13d",
+   "verdict": "cosmetic-only",
+   "f1": 1,
+   "fn": [
+    4,
+    4
+   ],
+   "content": [],
+   "cosmetic": [
+    "comments",
+    "layout"
+   ],
+   "ms": 23
+  },
+  {
+   "id": "hercules-1.5/s01_minify_basic__mod-string_encoding.lua",
+   "sha": "cd2228ac009e6b31",
+   "verdict": "content-differences",
+   "f1": 0.6319,
+   "fn": [
+    4,
+    4
+   ],
+   "content": [
+    "functions",
+    "calls",
+    "strings",
+    "numbers",
+    "control-flow"
+   ],
+   "cosmetic": [
+    "identifiers",
+    "comments",
+    "layout"
+   ],
+   "ms": 41
+  },
+  {
+   "id": "hercules-1.5-early/s01_minify_basic__mod-bytecode_encoding.lua",
+   "sha": "aa4cd71819063714",
+   "verdict": "cosmetic-only",
+   "f1": 1,
+   "fn": [
+    4,
+    4
+   ],
+   "content": [],
+   "cosmetic": [
+    "layout"
+   ],
+   "ms": 19
+  },
+  {
+   "id": "hercules-1.5-early/s01_minify_basic__mod-control_flow.lua",
+   "sha": "f0b9cb14b23b7fcf",
+   "verdict": "cosmetic-only",
+   "f1": 1,
+   "fn": [
+    4,
+    4
+   ],
+   "content": [],
+   "cosmetic": [
+    "layout"
+   ],
+   "ms": 21
+  },
+  {
+   "id": "hercules-1.5-early/s01_minify_basic__mod-garbage_code.lua",
+   "sha": "0889c19c1223fdbe",
+   "verdict": "cosmetic-only",
+   "f1": 1,
+   "fn": [
+    4,
+    4
+   ],
+   "content": [],
+   "cosmetic": [
+    "comments",
+    "layout"
+   ],
+   "ms": 21
+  },
+  {
+   "id": "hercules-1.5-early/s01_minify_basic__mod-opaque_predicates.lua",
+   "sha": "aa4cd71819063714",
+   "verdict": "cosmetic-only",
+   "f1": 1,
+   "fn": [
+    4,
+    4
+   ],
+   "content": [],
+   "cosmetic": [
+    "layout"
+   ],
+   "ms": 22
+  },
+  {
+   "id": "hercules-1.5-early/s02_renamed_vars__mod-bytecode_encoding.lua",
+   "sha": "200fc24058d2eb99",
+   "verdict": "cosmetic-only",
+   "f1": 1,
+   "fn": [
+    3,
+    3
+   ],
+   "content": [],
+   "cosmetic": [
+    "layout"
+   ],
+   "ms": 18
+  },
+  {
+   "id": "hercules-1.5-early/s02_renamed_vars__mod-control_flow.lua",
+   "sha": "8331ec5698c6f797",
+   "verdict": "cosmetic-only",
+   "f1": 1,
+   "fn": [
+    3,
+    3
+   ],
+   "content": [],
+   "cosmetic": [
+    "layout"
+   ],
+   "ms": 21
+  },
+  {
+   "id": "hercules-1.5-early/s02_renamed_vars__mod-garbage_code.lua",
+   "sha": "f56cc72ebae79d45",
+   "verdict": "cosmetic-only",
+   "f1": 1,
+   "fn": [
+    3,
+    3
+   ],
+   "content": [],
+   "cosmetic": [
+    "comments",
+    "layout"
+   ],
+   "ms": 21
+  },
+  {
+   "id": "hercules-1.5-early/s02_renamed_vars__mod-opaque_predicates.lua",
+   "sha": "200fc24058d2eb99",
+   "verdict": "cosmetic-only",
+   "f1": 1,
+   "fn": [
+    3,
+    3
+   ],
+   "content": [],
+   "cosmetic": [
+    "layout"
+   ],
+   "ms": 19
+  },
+  {
+   "id": "hercules-1.5-early/s04_control_flow__mod-bytecode_encoding.lua",
+   "sha": "d5d1706133b21198",
+   "verdict": "cosmetic-only",
+   "f1": 1,
+   "fn": [
+    5,
+    5
+   ],
+   "content": [],
+   "cosmetic": [
+    "identifiers",
+    "layout"
+   ],
+   "ms": 28
+  },
+  {
+   "id": "hercules-1.5-early/s04_control_flow__mod-control_flow.lua",
+   "sha": "d5aef9de3f72a947",
+   "verdict": "cosmetic-only",
+   "f1": 1,
+   "fn": [
+    5,
+    5
+   ],
+   "content": [],
+   "cosmetic": [
+    "identifiers",
+    "layout"
+   ],
+   "ms": 29
+  },
+  {
+   "id": "hercules-1.6/s01_minify_basic__mod-StringToExpressions.lua",
+   "sha": "fc0d89218684d3b3",
+   "verdict": "content-differences",
+   "f1": 0.8143,
+   "fn": [
+    4,
+    4
+   ],
+   "content": [
+    "strings"
+   ],
+   "cosmetic": [
+    "comments",
+    "layout"
+   ],
+   "ms": 25
+  },
+  {
+   "id": "hercules-1.6/s01_minify_basic__mod-VirtualMachine.lua",
+   "sha": "892a4b94408df070",
+   "verdict": "content-differences",
+   "f1": 0.9826,
+   "fn": [
+    2,
+    4
+   ],
+   "content": [
+    "functions"
+   ],
+   "cosmetic": [
+    "identifiers",
+    "comments",
+    "layout"
+   ],
+   "ms": 87
+  },
+  {
+   "id": "hercules-1.6/s01_minify_basic__mod-WrapInFunction.lua",
+   "sha": "6ce9454c501b8e7f",
+   "verdict": "cosmetic-only",
+   "f1": 1,
+   "fn": [
+    4,
+    4
+   ],
+   "content": [],
+   "cosmetic": [
+    "comments",
+    "layout"
+   ],
+   "ms": 37
+  },
+  {
+   "id": "hercules-1.6/s01_minify_basic__mod-compressor.lua",
+   "sha": "f92714c813bf0d9f",
+   "verdict": "cosmetic-only",
+   "f1": 1,
+   "fn": [
+    4,
+    4
+   ],
+   "content": [],
+   "cosmetic": [
+    "layout"
+   ],
+   "ms": 34
+  },
+  {
+   "id": "hercules-1.6/s01_minify_basic__mod-control_flow.lua",
+   "sha": "6e927cedfcea1d4f",
+   "verdict": "cosmetic-only",
+   "f1": 1,
+   "fn": [
+    4,
+    4
+   ],
+   "content": [],
+   "cosmetic": [
+    "layout"
+   ],
+   "ms": 32
+  },
+  {
+   "id": "hercules-1.6/s01_minify_basic__mod-garbage_code.lua",
+   "sha": "d71d782eb263ca38",
+   "verdict": "cosmetic-only",
+   "f1": 1,
+   "fn": [
+    4,
+    4
+   ],
+   "content": [],
+   "cosmetic": [
+    "comments",
+    "layout"
+   ],
+   "ms": 36
+  },
+  {
+   "id": "hercules-1.6/s01_minify_basic__mod-opaque_predicates.lua",
+   "sha": "7980de3e854519cd",
+   "verdict": "cosmetic-only",
+   "f1": 1,
+   "fn": [
+    4,
+    4
+   ],
+   "content": [],
+   "cosmetic": [
+    "comments",
+    "layout"
+   ],
+   "ms": 29
+  },
+  {
+   "id": "hercules-1.6/s01_minify_basic__mod-string_encoding.lua",
+   "sha": "a34104f31243ce53",
+   "verdict": "content-differences",
+   "f1": 0.6412,
+   "fn": [
+    4,
+    4
+   ],
+   "content": [
+    "functions",
+    "calls",
+    "strings",
+    "numbers",
+    "control-flow"
+   ],
+   "cosmetic": [
+    "identifiers",
+    "comments",
+    "layout"
+   ],
+   "ms": 43
+  },
+  {
+   "id": "hercules-1.6/s02_renamed_vars__mod-StringToExpressions.lua",
+   "sha": "675d15c5dbf2aef6",
+   "verdict": "content-differences",
+   "f1": 0.8023,
+   "fn": [
+    0,
+    3
+   ],
+   "content": [
+    "functions",
+    "strings"
+   ],
+   "cosmetic": [
+    "comments",
+    "layout"
+   ],
+   "ms": 30
+  },
+  {
+   "id": "hercules-1.6/s02_renamed_vars__mod-WrapInFunction.lua",
+   "sha": "55813718a857c98a",
+   "verdict": "cosmetic-only",
+   "f1": 1,
+   "fn": [
+    3,
+    3
+   ],
+   "content": [],
+   "cosmetic": [
+    "comments",
+    "layout"
+   ],
+   "ms": 22
+  },
+  {
+   "id": "hercules-1.6.2/s01_minify_basic__mod-StringToExpressions.lua",
+   "sha": "b24a69848f7c14a4",
+   "verdict": "cosmetic-only",
+   "f1": 1,
+   "fn": [
+    4,
+    4
+   ],
+   "content": [],
+   "cosmetic": [
+    "layout"
+   ],
+   "ms": 27
+  },
+  {
+   "id": "hercules-1.6.2/s01_minify_basic__mod-VirtualMachine.lua",
+   "sha": "a6a9794927f88702",
+   "verdict": "content-differences",
+   "f1": 0.9826,
+   "fn": [
+    2,
+    4
+   ],
+   "content": [
+    "functions"
+   ],
+   "cosmetic": [
+    "identifiers",
+    "comments",
+    "layout"
+   ],
+   "ms": 64
+  },
+  {
+   "id": "hercules-1.6.2/s01_minify_basic__mod-WrapInFunction.lua",
+   "sha": "565dd48389d29d18",
+   "verdict": "cosmetic-only",
+   "f1": 1,
+   "fn": [
+    4,
+    4
+   ],
+   "content": [],
+   "cosmetic": [
+    "comments",
+    "layout"
+   ],
+   "ms": 26
+  },
+  {
+   "id": "hercules-1.6.2/s01_minify_basic__mod-antitamper.lua",
+   "sha": "20cf23f14b2aeab3",
+   "verdict": "cosmetic-only",
+   "f1": 1,
+   "fn": [
+    4,
+    4
+   ],
+   "content": [],
+   "cosmetic": [
+    "layout"
+   ],
+   "ms": 25
+  },
+  {
+   "id": "hercules-1.6.2/s01_minify_basic__mod-bytecode_encoding.lua",
+   "sha": "811f9b3428255e3e",
+   "verdict": "content-differences",
+   "f1": 0.3067,
+   "fn": [
+    0,
+    4
+   ],
+   "content": [
+    "functions",
+    "calls",
+    "strings",
+    "numbers",
+    "control-flow",
+    "wrappers",
+    "residual-obfuscation"
+   ],
+   "cosmetic": [
+    "identifiers",
+    "layout"
+   ],
+   "ms": 13
+  },
+  {
+   "id": "hercules-1.6.2/s01_minify_basic__mod-compressor.lua",
+   "sha": "d7bc3069ddcd3dd7",
+   "verdict": "cosmetic-only",
+   "f1": 1,
+   "fn": [
+    4,
+    4
+   ],
+   "content": [],
+   "cosmetic": [
+    "layout"
+   ],
+   "ms": 21
+  },
+  {
+   "id": "hercules-1.6.2/s01_minify_basic__mod-control_flow.lua",
+   "sha": "8ca39074235767ba",
+   "verdict": "content-differences",
+   "f1": 0.9785,
+   "fn": [
+    4,
+    4
+   ],
+   "content": [
+    "numbers"
+   ],
+   "cosmetic": [
+    "identifiers",
+    "layout"
+   ],
+   "ms": 20
+  },
+  {
+   "id": "hercules-1.6.2/s01_minify_basic__mod-dynamic_code.lua",
+   "sha": "d1715de98888cb37",
+   "verdict": "cosmetic-only",
+   "f1": 1,
+   "fn": [
+    4,
+    4
+   ],
+   "content": [],
+   "cosmetic": [
+    "comments",
+    "layout"
+   ],
+   "ms": 20
+  },
+  {
+   "id": "hercules-1.6.2/s01_minify_basic__mod-function_inlining.lua",
+   "sha": "8e37bde4cff2a264",
+   "verdict": "cosmetic-only",
+   "f1": 1,
+   "fn": [
+    4,
+    4
+   ],
+   "content": [],
+   "cosmetic": [
+    "comments",
+    "layout"
+   ],
+   "ms": 19
+  },
+  {
+   "id": "hercules-1.6.2/s01_minify_basic__mod-garbage_code.lua",
+   "sha": "216cfb5a84f4b7c3",
+   "verdict": "cosmetic-only",
+   "f1": 1,
+   "fn": [
+    4,
+    4
+   ],
+   "content": [],
+   "cosmetic": [
+    "layout"
+   ],
+   "ms": 28
+  },
+  {
+   "id": "hercules-2.0.0/s01_minify_basic__mod-StringToExpressions.lua",
+   "sha": "6093695a264f7c47",
+   "verdict": "cosmetic-only",
+   "f1": 1,
+   "fn": [
+    4,
+    4
+   ],
+   "content": [],
+   "cosmetic": [
+    "layout"
+   ],
+   "ms": 26
+  },
+  {
+   "id": "hercules-2.0.0/s01_minify_basic__mod-VirtualMachine.lua",
+   "sha": "52d567f91a1d6534",
+   "verdict": "content-differences",
+   "f1": 0.9826,
+   "fn": [
+    2,
+    4
+   ],
+   "content": [
+    "functions"
+   ],
+   "cosmetic": [
+    "identifiers",
+    "comments",
+    "layout"
+   ],
+   "ms": 49
+  },
+  {
+   "id": "hercules-2.0.0/s01_minify_basic__mod-WrapInFunction.lua",
+   "sha": "cd0a58b0d348d72f",
+   "verdict": "cosmetic-only",
+   "f1": 1,
+   "fn": [
+    4,
+    4
+   ],
+   "content": [],
+   "cosmetic": [
+    "comments",
+    "layout"
+   ],
+   "ms": 21
+  },
+  {
+   "id": "hercules-2.0.0/s01_minify_basic__mod-antitamper.lua",
+   "sha": "20ad9120cf4fd3e7",
+   "verdict": "cosmetic-only",
+   "f1": 1,
+   "fn": [
+    4,
+    4
+   ],
+   "content": [],
+   "cosmetic": [
+    "layout"
+   ],
+   "ms": 26
+  },
+  {
+   "id": "hercules-2.0.0/s01_minify_basic__mod-bytecode_encoding.lua",
+   "sha": "1898250af4f1d2c9",
+   "verdict": "content-differences",
+   "f1": 0.3067,
+   "fn": [
+    0,
+    4
+   ],
+   "content": [
+    "functions",
+    "calls",
+    "strings",
+    "numbers",
+    "control-flow",
+    "wrappers",
+    "residual-obfuscation"
+   ],
+   "cosmetic": [
+    "identifiers",
+    "layout"
+   ],
+   "ms": 15
+  },
+  {
+   "id": "hercules-2.0.0/s01_minify_basic__mod-compressor.lua",
+   "sha": "19fd35790af3466f",
+   "verdict": "cosmetic-only",
+   "f1": 1,
+   "fn": [
+    4,
+    4
+   ],
+   "content": [],
+   "cosmetic": [
+    "layout"
+   ],
+   "ms": 25
+  },
+  {
+   "id": "hercules-2.0.0/s01_minify_basic__mod-control_flow.lua",
+   "sha": "1f9694f34a2a74b5",
+   "verdict": "content-differences",
+   "f1": 0.9785,
+   "fn": [
+    4,
+    4
+   ],
+   "content": [
+    "numbers"
+   ],
+   "cosmetic": [
+    "identifiers",
+    "layout"
+   ],
+   "ms": 25
+  },
+  {
+   "id": "hercules-2.0.0/s01_minify_basic__mod-dynamic_code.lua",
+   "sha": "129a082458505eae",
+   "verdict": "cosmetic-only",
+   "f1": 1,
+   "fn": [
+    4,
+    4
+   ],
+   "content": [],
+   "cosmetic": [
+    "comments",
+    "layout"
+   ],
+   "ms": 22
+  },
+  {
+   "id": "hercules-2.0.0/s01_minify_basic__mod-garbage_code.lua",
+   "sha": "049841eca505c1f1",
+   "verdict": "cosmetic-only",
+   "f1": 1,
+   "fn": [
+    4,
+    4
+   ],
+   "content": [],
+   "cosmetic": [
+    "layout"
+   ],
+   "ms": 24
+  },
+  {
+   "id": "hercules-2.0.0/s01_minify_basic__mod-opaque_predicates.lua",
+   "sha": "cd04baff813ad303",
+   "verdict": "cosmetic-only",
+   "f1": 1,
+   "fn": [
+    4,
+    4
+   ],
+   "content": [],
+   "cosmetic": [
+    "comments",
+    "layout"
+   ],
+   "ms": 21
+  },
+  {
+   "id": "ironbrew2/s01_minify_basic__default.lua",
+   "sha": "e6a1b37ba6f839e1",
+   "verdict": "content-differences",
+   "f1": 0.9784,
+   "fn": [
+    2,
+    4
+   ],
+   "content": [
+    "functions"
+   ],
+   "cosmetic": [
+    "identifiers",
+    "comments",
+    "layout"
+   ],
+   "ms": 61
+  },
+  {
+   "id": "ironbrew2/s01_minify_basic__lineinfo.lua",
+   "sha": "1bb7398ad05143ab",
+   "verdict": "content-differences",
+   "f1": 0.9784,
+   "fn": [
+    2,
+    4
+   ],
+   "content": [
+    "functions"
+   ],
+   "cosmetic": [
+    "identifiers",
+    "comments",
+    "layout"
+   ],
+   "ms": 54
+  },
+  {
+   "id": "ironbrew2/s01_minify_basic__mutate.lua",
+   "sha": "3477e3640e20c0fd",
+   "verdict": "content-differences",
+   "f1": 0.9784,
+   "fn": [
+    2,
+    4
+   ],
+   "content": [
+    "functions"
+   ],
+   "cosmetic": [
+    "identifiers",
+    "comments",
+    "layout"
+   ],
+   "ms": 49
+  },
+  {
+   "id": "ironbrew2/s01_minify_basic__nocompress.lua",
+   "sha": "dc8e602d3dfa5dc7",
+   "verdict": "content-differences",
+   "f1": 0.9784,
+   "fn": [
+    2,
+    4
+   ],
+   "content": [
+    "functions"
+   ],
+   "cosmetic": [
+    "identifiers",
+    "comments",
+    "layout"
+   ],
+   "ms": 58
+  },
+  {
+   "id": "ironbrew2/s01_minify_basic__plain.lua",
+   "sha": "6011dd738b67d635",
+   "verdict": "content-differences",
+   "f1": 0.9784,
+   "fn": [
+    2,
+    4
+   ],
+   "content": [
+    "functions"
+   ],
+   "cosmetic": [
+    "identifiers",
+    "comments",
+    "layout"
+   ],
+   "ms": 51
+  },
+  {
+   "id": "ironbrew2/s01_minify_basic__strings.lua",
+   "sha": "c77e88466aab50d9",
+   "verdict": "content-differences",
+   "f1": 0.9784,
+   "fn": [
+    2,
+    4
+   ],
+   "content": [
+    "functions"
+   ],
+   "cosmetic": [
+    "identifiers",
+    "comments",
+    "layout"
+   ],
+   "ms": 197
+  },
+  {
+   "id": "ironbrew2/s01_minify_basic__super.lua",
+   "sha": "82f09d04ef309c00",
+   "verdict": "content-differences",
+   "f1": 0.9784,
+   "fn": [
+    2,
+    4
+   ],
+   "content": [
+    "functions"
+   ],
+   "cosmetic": [
+    "identifiers",
+    "comments",
+    "layout"
+   ],
+   "ms": 51
+  },
+  {
+   "id": "ironbrew2/s02_renamed_vars__default.lua",
+   "sha": "f436de027e6a6f11",
+   "verdict": "content-differences",
+   "f1": 0.9894,
+   "fn": [
+    2,
+    3
+   ],
+   "content": [
+    "functions"
+   ],
+   "cosmetic": [
+    "identifiers",
+    "comments",
+    "layout"
+   ],
+   "ms": 70
+  },
+  {
+   "id": "ironbrew2/s02_renamed_vars__lineinfo.lua",
+   "sha": "0497edd592693966",
+   "verdict": "content-differences",
+   "f1": 0.9894,
+   "fn": [
+    2,
+    3
+   ],
+   "content": [
+    "functions"
+   ],
+   "cosmetic": [
+    "identifiers",
+    "comments",
+    "layout"
+   ],
+   "ms": 69
+  },
+  {
+   "id": "ironbrew2/s02_renamed_vars__mutate.lua",
+   "sha": "d978fcfce74ec1f3",
+   "verdict": "content-differences",
+   "f1": 0.9894,
+   "fn": [
+    2,
+    3
+   ],
+   "content": [
+    "functions"
+   ],
+   "cosmetic": [
+    "identifiers",
+    "comments",
+    "layout"
+   ],
+   "ms": 55
+  },
+  {
+   "id": "loaders/s01_minify_basic__ascii.lua",
+   "sha": "1c3141d5bba131ec",
+   "verdict": "content-differences",
+   "f1": 0.2174,
+   "fn": [
+    0,
+    4
+   ],
+   "content": [
+    "functions",
+    "calls",
+    "strings",
+    "numbers",
+    "control-flow"
+   ],
+   "cosmetic": [
+    "identifiers",
+    "comments",
+    "layout"
+   ],
+   "ms": 10
+  },
+  {
+   "id": "loaders/s01_minify_basic__base64.lua",
+   "sha": "114670c5b0cfb86f",
+   "verdict": "content-differences",
+   "f1": 0.3429,
+   "fn": [
+    0,
+    4
+   ],
+   "content": [
+    "functions",
+    "calls",
+    "strings",
+    "numbers",
+    "control-flow"
+   ],
+   "cosmetic": [
+    "identifiers",
+    "comments",
+    "layout"
+   ],
+   "ms": 18
+  },
+  {
+   "id": "loaders/s01_minify_basic__binary.lua",
+   "sha": "6e31174a909a73ae",
+   "verdict": "content-differences",
+   "f1": 0.2302,
+   "fn": [
+    0,
+    4
+   ],
+   "content": [
+    "functions",
+    "calls",
+    "strings",
+    "numbers",
+    "control-flow"
+   ],
+   "cosmetic": [
+    "identifiers",
+    "comments",
+    "layout"
+   ],
+   "ms": 21
+  },
+  {
+   "id": "loaders/s01_minify_basic__charcodes.lua",
+   "sha": "e435b7123cf11a81",
+   "verdict": "cosmetic-only",
+   "f1": 1,
+   "fn": [
+    4,
+    4
+   ],
+   "content": [],
+   "cosmetic": [
+    "layout"
+   ],
+   "ms": 37
+  },
+  {
+   "id": "loaders/s01_minify_basic__escapes.lua",
+   "sha": "4887ded9432e6dd7",
+   "verdict": "cosmetic-only",
+   "f1": 1,
+   "fn": [
+    4,
+    4
+   ],
+   "content": [],
+   "cosmetic": [
+    "layout"
+   ],
+   "ms": 19
+  },
+  {
+   "id": "loaders/s01_minify_basic__hex.lua",
+   "sha": "f5a37e25b126007e",
+   "verdict": "content-differences",
+   "f1": 0.1374,
+   "fn": [
+    0,
+    4
+   ],
+   "content": [
+    "functions",
+    "calls",
+    "strings",
+    "numbers",
+    "control-flow"
+   ],
+   "cosmetic": [
+    "identifiers",
+    "comments",
+    "layout"
+   ],
+   "ms": 7
+  },
+  {
+   "id": "loaders/s01_minify_basic__layered.lua",
+   "sha": "c9689bbfbccbdb08",
+   "verdict": "content-differences",
+   "f1": 0.3429,
+   "fn": [
+    0,
+    4
+   ],
+   "content": [
+    "functions",
+    "calls",
+    "strings",
+    "numbers",
+    "control-flow"
+   ],
+   "cosmetic": [
+    "identifiers",
+    "comments",
+    "layout"
+   ],
+   "ms": 18
+  },
+  {
+   "id": "loaders/s01_minify_basic__pieces.lua",
+   "sha": "7dacd5eac9db989b",
+   "verdict": "cosmetic-only",
+   "f1": 1,
+   "fn": [
+    4,
+    4
+   ],
+   "content": [],
+   "cosmetic": [
+    "layout"
+   ],
+   "ms": 19
+  },
+  {
+   "id": "loaders/s01_minify_basic__reverse.lua",
+   "sha": "2711a78bdd9c66b4",
+   "verdict": "cosmetic-only",
+   "f1": 1,
+   "fn": [
+    4,
+    4
+   ],
+   "content": [],
+   "cosmetic": [
+    "layout"
+   ],
+   "ms": 22
+  },
+  {
+   "id": "loaders/s01_minify_basic__url.lua",
+   "sha": "06adf6fc58f46b40",
+   "verdict": "content-differences",
+   "f1": 0.1374,
+   "fn": [
+    0,
+    4
+   ],
+   "content": [
+    "functions",
+    "calls",
+    "strings",
+    "numbers",
+    "control-flow"
+   ],
+   "cosmetic": [
+    "identifiers",
+    "comments",
+    "layout"
+   ],
+   "ms": 13
+  },
+  {
+   "id": "luaxen/s01_minify_basic__ast.lua",
+   "sha": "de47d9913c7a4e34",
+   "verdict": "content-differences",
+   "f1": 0.7391,
+   "fn": [
+    2,
+    4
+   ],
+   "content": [
+    "functions",
+    "calls",
+    "strings",
+    "numbers",
+    "control-flow"
+   ],
+   "cosmetic": [
+    "identifiers",
+    "comments",
+    "layout"
+   ],
+   "ms": 199
+  },
+  {
+   "id": "luaxen/s05_nested_functions__ast.lua",
+   "sha": "e83dd95fd548b3d5",
+   "verdict": "content-differences",
+   "f1": 0.8936,
+   "fn": [
+    11,
+    15
+   ],
+   "content": [
+    "functions",
+    "calls",
+    "strings",
+    "numbers",
+    "control-flow"
+   ],
+   "cosmetic": [
+    "identifiers",
+    "comments",
+    "layout"
+   ],
+   "ms": 93
+  },
+  {
+   "id": "luaxen/s06_combined__ast.lua",
+   "sha": "81a23d1652874866",
+   "verdict": "content-differences",
+   "f1": 0.5854,
+   "fn": [
+    2,
+    13
+   ],
+   "content": [
+    "functions",
+    "calls",
+    "strings",
+    "numbers",
+    "control-flow"
+   ],
+   "cosmetic": [
+    "identifiers",
+    "comments",
+    "layout"
+   ],
+   "ms": 767
+  },
+  {
+   "id": "luaxen/s07_roblox_style__ast.lua",
+   "sha": "34803e6a9d3870a2",
+   "verdict": "content-differences",
+   "f1": 0.433,
+   "fn": [
+    0,
+    2
+   ],
+   "content": [
+    "functions",
+    "calls",
+    "strings",
+    "numbers",
+    "control-flow"
+   ],
+   "cosmetic": [
+    "identifiers",
+    "comments",
+    "layout"
+   ],
+   "ms": 309
+  },
+  {
+   "id": "luaxen/s08_ironbrew_macros__ast.lua",
+   "sha": "20b0e8c8662dd22d",
+   "verdict": "content-differences",
+   "f1": 0.7861,
+   "fn": [
+    5,
+    6
+   ],
+   "content": [
+    "functions",
+    "calls",
+    "strings",
+    "numbers",
+    "control-flow"
+   ],
+   "cosmetic": [
+    "identifiers",
+    "comments",
+    "layout"
+   ],
+   "ms": 89
+  },
+  {
+   "id": "mixed/s01_minify_basic__base64+hercules-renaming.lua",
+   "sha": "1cdbc0fddc6c8c60",
+   "verdict": "content-differences",
+   "f1": 0.3429,
+   "fn": [
+    0,
+    4
+   ],
+   "content": [
+    "functions",
+    "calls",
+    "strings",
+    "numbers",
+    "control-flow"
+   ],
+   "cosmetic": [
+    "identifiers",
+    "comments",
+    "layout"
+   ],
+   "ms": 20
+  },
+  {
+   "id": "mixed/s01_minify_basic__base64+hercules-vm+hercules-light.lua",
+   "sha": "87fabb472c24b82c",
+   "verdict": "content-differences",
+   "f1": 0.3409,
+   "fn": [
+    0,
+    4
+   ],
+   "content": [
+    "functions",
+    "calls",
+    "strings",
+    "numbers",
+    "control-flow"
+   ],
+   "cosmetic": [
+    "identifiers",
+    "comments",
+    "layout"
+   ],
+   "ms": 59
+  },
+  {
+   "id": "mixed/s01_minify_basic__hercules-1.6.2+head.lua",
+   "sha": "899cd94d85f5b43a",
+   "verdict": "content-differences",
+   "f1": 0.6319,
+   "fn": [
+    4,
+    4
+   ],
+   "content": [
+    "functions",
+    "calls",
+    "strings",
+    "numbers",
+    "control-flow"
+   ],
+   "cosmetic": [
+    "identifiers",
+    "comments",
+    "layout"
+   ],
+   "ms": 66
+  },
+  {
+   "id": "mixed/s01_minify_basic__hercules-balanced+xor.lua",
+   "sha": "6998c50647c3b5c8",
+   "verdict": "content-differences",
+   "f1": 0.2971,
+   "fn": [
+    0,
+    4
+   ],
+   "content": [
+    "functions",
+    "calls",
+    "strings",
+    "numbers",
+    "control-flow"
+   ],
+   "cosmetic": [
+    "identifiers",
+    "comments",
+    "layout"
+   ],
+   "ms": 218
+  },
+  {
+   "id": "mixed/s01_minify_basic__hercules-heavy+light.lua",
+   "sha": "75ff26fee28f19f0",
+   "verdict": "content-differences",
+   "f1": 0.5769,
+   "fn": [
+    4,
+    4
+   ],
+   "content": [
+    "functions",
+    "calls",
+    "strings",
+    "numbers",
+    "control-flow"
+   ],
+   "cosmetic": [
+    "identifiers",
+    "layout"
+   ],
+   "ms": 93
+  },
+  {
+   "id": "mixed/s01_minify_basic__hercules-light+base64.lua",
+   "sha": "f7db9fc4e5fd9eab",
+   "verdict": "content-differences",
+   "f1": 0.3429,
+   "fn": [
+    0,
+    4
+   ],
+   "content": [
+    "functions",
+    "calls",
+    "strings",
+    "numbers",
+    "control-flow"
+   ],
+   "cosmetic": [
+    "identifiers",
+    "comments",
+    "layout"
+   ],
+   "ms": 15
+  },
+  {
+   "id": "mixed/s01_minify_basic__hercules-s2e+lab-flatten.lua",
+   "sha": "1f5ded330555e0ec",
+   "verdict": "content-differences",
+   "f1": 0.958,
+   "fn": [
+    4,
+    4
+   ],
+   "content": [
+    "calls"
+   ],
+   "cosmetic": [
+    "identifiers",
+    "comments",
+    "layout"
+   ],
+   "ms": 78
+  },
+  {
+   "id": "mixed/s01_minify_basic__hercules-vm+base64.lua",
+   "sha": "27ab23824f600bf6",
+   "verdict": "content-differences",
+   "f1": 0.3429,
+   "fn": [
+    0,
+    4
+   ],
+   "content": [
+    "functions",
+    "calls",
+    "strings",
+    "numbers",
+    "control-flow"
+   ],
+   "cosmetic": [
+    "identifiers",
+    "comments",
+    "layout"
+   ],
+   "ms": 65
+  },
+  {
+   "id": "mixed/s01_minify_basic__lab-flatten-opaque+hercules.lua",
+   "sha": "17b96b3b0975e1f8",
+   "verdict": "content-differences",
+   "f1": 0.6412,
+   "fn": [
+    4,
+    4
+   ],
+   "content": [
+    "functions",
+    "calls",
+    "strings",
+    "numbers",
+    "control-flow"
+   ],
+   "cosmetic": [
+    "identifiers",
+    "comments",
+    "layout"
+   ],
+   "ms": 121
+  },
+  {
+   "id": "mixed/s01_minify_basic__lab-rename-strings+hercules.lua",
+   "sha": "bd1f063019f1776b",
+   "verdict": "content-differences",
+   "f1": 0.8195,
+   "fn": [
+    4,
+    4
+   ],
+   "content": [
+    "functions",
+    "calls",
+    "strings",
+    "numbers",
+    "control-flow"
+   ],
+   "cosmetic": [
+    "identifiers",
+    "comments",
+    "layout"
+   ],
+   "ms": 32
+  },
+  {
+   "id": "obscura-1.0.0/s01_minify_basic__level-1.lua",
+   "sha": "31f3206217fda384",
+   "verdict": "content-differences",
+   "f1": 0.6547,
+   "fn": [
+    4,
+    4
+   ],
+   "content": [
+    "functions",
+    "calls",
+    "strings",
+    "numbers",
+    "control-flow",
+    "wrappers"
+   ],
+   "cosmetic": [
+    "identifiers",
+    "comments",
+    "layout"
+   ],
+   "ms": 70
+  },
+  {
+   "id": "obscura-1.0.0/s01_minify_basic__level-2.lua",
+   "sha": "08e87057ba050508",
+   "verdict": "content-differences",
+   "f1": 0.5973,
+   "fn": [
+    4,
+    4
+   ],
+   "content": [
+    "functions",
+    "calls",
+    "strings",
+    "numbers",
+    "control-flow",
+    "wrappers"
+   ],
+   "cosmetic": [
+    "identifiers",
+    "comments",
+    "layout"
+   ],
+   "ms": 78
+  },
+  {
+   "id": "obscura-1.0.0/s01_minify_basic__level-3.lua",
+   "sha": "742ab284b1df7102",
+   "verdict": "content-differences",
+   "f1": 0.5973,
+   "fn": [
+    4,
+    4
+   ],
+   "content": [
+    "functions",
+    "calls",
+    "strings",
+    "numbers",
+    "control-flow",
+    "wrappers"
+   ],
+   "cosmetic": [
+    "identifiers",
+    "comments",
+    "layout"
+   ],
+   "ms": 108
+  },
+  {
+   "id": "obscura-1.0.0/s01_minify_basic__lightweight.lua",
+   "sha": "6d1644e1ad0c0fb1",
+   "verdict": "content-differences",
+   "f1": 0.6791,
+   "fn": [
+    4,
+    4
+   ],
+   "content": [
+    "functions",
+    "calls",
+    "strings",
+    "numbers",
+    "control-flow",
+    "wrappers"
+   ],
+   "cosmetic": [
+    "identifiers",
+    "comments",
+    "layout"
+   ],
+   "ms": 38
+  },
+  {
+   "id": "obscura-1.0.0/s02_renamed_vars__level-1.lua",
+   "sha": "5292293af6e4400e",
+   "verdict": "content-differences",
+   "f1": 0.7139,
+   "fn": [
+    0,
+    3
+   ],
+   "content": [
+    "functions",
+    "calls",
+    "strings",
+    "numbers",
+    "control-flow",
+    "wrappers"
+   ],
+   "cosmetic": [
+    "identifiers",
+    "comments",
+    "layout"
+   ],
+   "ms": 92
+  },
+  {
+   "id": "obscura-1.0.0/s02_renamed_vars__level-2.lua",
+   "sha": "1b99f141dbad91bb",
+   "verdict": "content-differences",
+   "f1": 0.5597,
+   "fn": [
+    0,
+    3
+   ],
+   "content": [
+    "functions",
+    "calls",
+    "strings",
+    "numbers",
+    "control-flow",
+    "wrappers"
+   ],
+   "cosmetic": [
+    "identifiers",
+    "comments",
+    "layout"
+   ],
+   "ms": 133
+  },
+  {
+   "id": "obscura-1.0.0/s02_renamed_vars__level-3.lua",
+   "sha": "4563184ae9468a6c",
+   "verdict": "content-differences",
+   "f1": 0.5597,
+   "fn": [
+    0,
+    3
+   ],
+   "content": [
+    "functions",
+    "calls",
+    "strings",
+    "numbers",
+    "control-flow",
+    "wrappers"
+   ],
+   "cosmetic": [
+    "identifiers",
+    "comments",
+    "layout"
+   ],
+   "ms": 237
+  },
+  {
+   "id": "obscura-1.0.0/s02_renamed_vars__lightweight.lua",
+   "sha": "b2c2b0d5cf79f224",
+   "verdict": "content-differences",
+   "f1": 0.712,
+   "fn": [
+    0,
+    3
+   ],
+   "content": [
+    "functions",
+    "calls",
+    "strings",
+    "numbers",
+    "control-flow",
+    "wrappers"
+   ],
+   "cosmetic": [
+    "identifiers",
+    "comments",
+    "layout"
+   ],
+   "ms": 43
+  },
+  {
+   "id": "obscura-1.0.0/s04_control_flow__level-1.lua",
+   "sha": "e9a3ff1949043cf2",
+   "verdict": "content-differences",
+   "f1": 0.5833,
+   "fn": [
+    3,
+    5
+   ],
+   "content": [
+    "functions",
+    "calls",
+    "strings",
+    "numbers",
+    "control-flow",
+    "wrappers"
+   ],
+   "cosmetic": [
+    "identifiers",
+    "comments",
+    "layout"
+   ],
+   "ms": 100
+  },
+  {
+   "id": "obscura-1.0.0/s04_control_flow__level-2.lua",
+   "sha": "428b00f0086742a4",
+   "verdict": "content-differences",
+   "f1": 0.5726,
+   "fn": [
+    3,
+    5
+   ],
+   "content": [
+    "functions",
+    "calls",
+    "strings",
+    "numbers",
+    "control-flow",
+    "wrappers"
+   ],
+   "cosmetic": [
+    "identifiers",
+    "comments",
+    "layout"
+   ],
+   "ms": 114
+  },
+  {
+   "id": "obscura-1.0.1/s01_minify_basic__level-1.lua",
+   "sha": "2e311b313ca672fb",
+   "verdict": "content-differences",
+   "f1": 0.5561,
+   "fn": [
+    4,
+    4
+   ],
+   "content": [
+    "functions",
+    "calls",
+    "strings",
+    "numbers",
+    "control-flow",
+    "wrappers"
+   ],
+   "cosmetic": [
+    "identifiers",
+    "comments",
+    "layout"
+   ],
+   "ms": 88
+  },
+  {
+   "id": "obscura-1.0.1/s01_minify_basic__level-2.lua",
+   "sha": "c7c423d57000a9ab",
+   "verdict": "content-differences",
+   "f1": 0.5215,
+   "fn": [
+    4,
+    4
+   ],
+   "content": [
+    "functions",
+    "calls",
+    "strings",
+    "numbers",
+    "control-flow",
+    "wrappers"
+   ],
+   "cosmetic": [
+    "identifiers",
+    "comments",
+    "layout"
+   ],
+   "ms": 135
+  },
+  {
+   "id": "obscura-1.0.1/s01_minify_basic__level-3.lua",
+   "sha": "ae7e387476f7cad3",
+   "verdict": "content-differences",
+   "f1": 0.5215,
+   "fn": [
+    4,
+    4
+   ],
+   "content": [
+    "functions",
+    "calls",
+    "strings",
+    "numbers",
+    "control-flow",
+    "wrappers"
+   ],
+   "cosmetic": [
+    "identifiers",
+    "comments",
+    "layout"
+   ],
+   "ms": 205
+  },
+  {
+   "id": "obscura-1.0.1/s01_minify_basic__lightweight.lua",
+   "sha": "5fbbd8c72bc57fe7",
+   "verdict": "content-differences",
+   "f1": 0.5752,
+   "fn": [
+    4,
+    4
+   ],
+   "content": [
+    "functions",
+    "calls",
+    "strings",
+    "numbers",
+    "control-flow",
+    "wrappers"
+   ],
+   "cosmetic": [
+    "identifiers",
+    "comments",
+    "layout"
+   ],
+   "ms": 48
+  },
+  {
+   "id": "obscura-1.0.1/s01_minify_basic__vm.lua",
+   "sha": "c45668734fafdf14",
+   "verdict": "content-differences",
+   "f1": 0.0223,
+   "fn": [
+    0,
+    4
+   ],
+   "content": [
+    "functions",
+    "calls",
+    "strings",
+    "numbers",
+    "control-flow",
+    "wrappers",
+    "residual-obfuscation"
+   ],
+   "cosmetic": [
+    "identifiers",
+    "comments",
+    "layout"
+   ],
+   "ms": 1119
+  },
+  {
+   "id": "obscura-1.0.1/s02_renamed_vars__level-1.lua",
+   "sha": "fa9c506684e00f82",
+   "verdict": "content-differences",
+   "f1": 0.6182,
+   "fn": [
+    0,
+    3
+   ],
+   "content": [
+    "functions",
+    "calls",
+    "strings",
+    "numbers",
+    "control-flow",
+    "wrappers"
+   ],
+   "cosmetic": [
+    "identifiers",
+    "comments",
+    "layout"
+   ],
+   "ms": 151
+  },
+  {
+   "id": "obscura-1.0.1/s02_renamed_vars__level-2.lua",
+   "sha": "fa6efd708a24b1ac",
+   "verdict": "content-differences",
+   "f1": 0.5313,
+   "fn": [
+    0,
+    3
+   ],
+   "content": [
+    "functions",
+    "calls",
+    "strings",
+    "numbers",
+    "control-flow",
+    "wrappers"
+   ],
+   "cosmetic": [
+    "identifiers",
+    "comments",
+    "layout"
+   ],
+   "ms": 143
+  },
+  {
+   "id": "obscura-1.0.1/s02_renamed_vars__level-3.lua",
+   "sha": "bd3dde9f647c49b3",
+   "verdict": "content-differences",
+   "f1": 0.5313,
+   "fn": [
+    0,
+    3
+   ],
+   "content": [
+    "functions",
+    "calls",
+    "strings",
+    "numbers",
+    "control-flow",
+    "wrappers"
+   ],
+   "cosmetic": [
+    "identifiers",
+    "comments",
+    "layout"
+   ],
+   "ms": 216
+  },
+  {
+   "id": "obscura-1.0.1/s02_renamed_vars__lightweight.lua",
+   "sha": "425e7bc027667232",
+   "verdict": "content-differences",
+   "f1": 0.614,
+   "fn": [
+    0,
+    3
+   ],
+   "content": [
+    "functions",
+    "calls",
+    "strings",
+    "numbers",
+    "control-flow",
+    "wrappers"
+   ],
+   "cosmetic": [
+    "identifiers",
+    "comments",
+    "layout"
+   ],
+   "ms": 64
+  },
+  {
+   "id": "obscura-1.0.1/s04_control_flow__level-1.lua",
+   "sha": "7498df5482bf60f1",
+   "verdict": "content-differences",
+   "f1": 0.4982,
+   "fn": [
+    3,
+    5
+   ],
+   "content": [
+    "functions",
+    "calls",
+    "strings",
+    "numbers",
+    "control-flow",
+    "wrappers"
+   ],
+   "cosmetic": [
+    "identifiers",
+    "comments",
+    "layout"
+   ],
+   "ms": 134
+  },
+  {
+   "id": "obscura-1.1.0/s01_minify_basic__level-1.lua",
+   "sha": "b9a780348feb7ac2",
+   "verdict": "content-differences",
+   "f1": 0.5752,
+   "fn": [
+    4,
+    4
+   ],
+   "content": [
+    "functions",
+    "calls",
+    "strings",
+    "numbers",
+    "control-flow",
+    "wrappers"
+   ],
+   "cosmetic": [
+    "identifiers",
+    "comments",
+    "layout"
+   ],
+   "ms": 84
+  },
+  {
+   "id": "obscura-1.1.0/s01_minify_basic__level-2.lua",
+   "sha": "ce8697235bed274e",
+   "verdict": "content-differences",
+   "f1": 0.5228,
+   "fn": [
+    4,
+    4
+   ],
+   "content": [
+    "functions",
+    "calls",
+    "strings",
+    "numbers",
+    "control-flow",
+    "wrappers"
+   ],
+   "cosmetic": [
+    "identifiers",
+    "comments",
+    "layout"
+   ],
+   "ms": 111
+  },
+  {
+   "id": "obscura-1.1.0/s01_minify_basic__level-3.lua",
+   "sha": "52a08911e740f89a",
+   "verdict": "content-differences",
+   "f1": 0.5228,
+   "fn": [
+    4,
+    4
+   ],
+   "content": [
+    "functions",
+    "calls",
+    "strings",
+    "numbers",
+    "control-flow",
+    "wrappers"
+   ],
+   "cosmetic": [
+    "identifiers",
+    "comments",
+    "layout"
+   ],
+   "ms": 142
+  },
+  {
+   "id": "obscura-1.1.0/s01_minify_basic__lightweight.lua",
+   "sha": "9d6f98795abc3f5a",
+   "verdict": "content-differences",
+   "f1": 0.5722,
+   "fn": [
+    4,
+    4
+   ],
+   "content": [
+    "functions",
+    "calls",
+    "strings",
+    "numbers",
+    "control-flow",
+    "wrappers"
+   ],
+   "cosmetic": [
+    "identifiers",
+    "comments",
+    "layout"
+   ],
+   "ms": 50
+  },
+  {
+   "id": "obscura-1.1.0/s01_minify_basic__native.lua",
+   "sha": "52a08911e740f89a",
+   "verdict": "content-differences",
+   "f1": 0.5228,
+   "fn": [
+    4,
+    4
+   ],
+   "content": [
+    "functions",
+    "calls",
+    "strings",
+    "numbers",
+    "control-flow",
+    "wrappers"
+   ],
+   "cosmetic": [
+    "identifiers",
+    "comments",
+    "layout"
+   ],
+   "ms": 121
+  },
+  {
+   "id": "obscura-1.1.0/s01_minify_basic__rename.lua",
+   "sha": "5dd277ddcd5cd384",
+   "verdict": "cosmetic-only",
+   "f1": 1,
+   "fn": [
+    4,
+    4
+   ],
+   "content": [],
+   "cosmetic": [
+    "identifiers",
+    "comments",
+    "layout"
+   ],
+   "ms": 24
+  },
+  {
+   "id": "obscura-1.1.0/s01_minify_basic__vm-cached.lua",
+   "sha": "058e1b8eb3e0cefa",
+   "verdict": "content-differences",
+   "f1": 0.031,
+   "fn": [
+    0,
+    4
+   ],
+   "content": [
+    "functions",
+    "calls",
+    "strings",
+    "numbers",
+    "control-flow",
+    "wrappers",
+    "residual-obfuscation"
+   ],
+   "cosmetic": [
+    "identifiers",
+    "comments",
+    "layout"
+   ],
+   "ms": 2123
+  },
+  {
+   "id": "obscura-1.1.0/s01_minify_basic__vm-max.lua",
+   "sha": "e5b8feac51169076",
+   "verdict": "content-differences",
+   "f1": 0.0172,
+   "fn": [
+    0,
+    4
+   ],
+   "content": [
+    "functions",
+    "calls",
+    "strings",
+    "numbers",
+    "control-flow",
+    "wrappers",
+    "residual-obfuscation"
+   ],
+   "cosmetic": [
+    "identifiers",
+    "comments",
+    "layout"
+   ],
+   "ms": 3373
+  },
+  {
+   "id": "obscura-1.1.0/s01_minify_basic__vm.lua",
+   "sha": "35c6c18bad366fe1",
+   "verdict": "content-differences",
+   "f1": 0.0552,
+   "fn": [
+    0,
+    4
+   ],
+   "content": [
+    "functions",
+    "calls",
+    "strings",
+    "numbers",
+    "control-flow",
+    "wrappers",
+    "residual-obfuscation"
+   ],
+   "cosmetic": [
+    "identifiers",
+    "comments",
+    "layout"
+   ],
+   "ms": 520
+  },
+  {
+   "id": "obscura-1.1.0/s02_renamed_vars__level-1.lua",
+   "sha": "6855f27d45379191",
+   "verdict": "content-differences",
+   "f1": 0.614,
+   "fn": [
+    0,
+    3
+   ],
+   "content": [
+    "functions",
+    "calls",
+    "strings",
+    "numbers",
+    "control-flow",
+    "wrappers"
+   ],
+   "cosmetic": [
+    "identifiers",
+    "comments",
+    "layout"
+   ],
+   "ms": 89
+  },
+  {
+   "id": "panda/s01_minify_basic__Medium.lua",
+   "sha": "cf41b64ae60dde87",
+   "verdict": "content-differences",
+   "f1": 0.1696,
+   "fn": [
+    0,
+    4
+   ],
+   "content": [
+    "functions",
+    "calls",
+    "strings",
+    "numbers",
+    "control-flow",
+    "residual-obfuscation"
+   ],
+   "cosmetic": [
+    "identifiers",
+    "comments",
+    "layout"
+   ],
+   "ms": 1551
+  },
+  {
+   "id": "panda/s01_minify_basic__Minify.lua",
+   "sha": "6a4a4f0dea33f095",
+   "verdict": "cosmetic-only",
+   "f1": 1,
+   "fn": [
+    4,
+    4
+   ],
+   "content": [],
+   "cosmetic": [
+    "identifiers",
+    "comments",
+    "layout"
+   ],
+   "ms": 20
+  },
+  {
+   "id": "panda/s01_minify_basic__Strong.lua",
+   "sha": "39c68f8a4f60ba37",
+   "verdict": "content-differences",
+   "f1": 0.1387,
+   "fn": [
+    0,
+    4
+   ],
+   "content": [
+    "functions",
+    "calls",
+    "strings",
+    "numbers",
+    "control-flow",
+    "residual-obfuscation"
+   ],
+   "cosmetic": [
+    "identifiers",
+    "comments",
+    "layout"
+   ],
+   "ms": 3798
+  },
+  {
+   "id": "panda/s01_minify_basic__Weak.lua",
+   "sha": "9fcd4de3d65084fe",
+   "verdict": "content-differences",
+   "f1": 0.3005,
+   "fn": [
+    0,
+    4
+   ],
+   "content": [
+    "functions",
+    "calls",
+    "strings",
+    "numbers",
+    "control-flow",
+    "residual-obfuscation"
+   ],
+   "cosmetic": [
+    "identifiers",
+    "comments",
+    "layout"
+   ],
+   "ms": 389
+  },
+  {
+   "id": "panda/s02_renamed_vars__Medium.lua",
+   "sha": "1b89f627007443bb",
+   "verdict": "content-differences",
+   "f1": 0.1726,
+   "fn": [
+    0,
+    3
+   ],
+   "content": [
+    "functions",
+    "calls",
+    "strings",
+    "numbers",
+    "control-flow",
+    "residual-obfuscation"
+   ],
+   "cosmetic": [
+    "identifiers",
+    "comments",
+    "layout"
+   ],
+   "ms": 2487
+  },
+  {
+   "id": "panda/s02_renamed_vars__Minify.lua",
+   "sha": "302be0f9e5ca570f",
+   "verdict": "cosmetic-only",
+   "f1": 1,
+   "fn": [
+    3,
+    3
+   ],
+   "content": [],
+   "cosmetic": [
+    "identifiers",
+    "comments",
+    "layout"
+   ],
+   "ms": 21
+  },
+  {
+   "id": "panda/s02_renamed_vars__Strong.lua",
+   "sha": "c801b894148110de",
+   "verdict": "content-differences",
+   "f1": 0.1645,
+   "fn": [
+    0,
+    3
+   ],
+   "content": [
+    "functions",
+    "calls",
+    "strings",
+    "numbers",
+    "control-flow",
+    "residual-obfuscation"
+   ],
+   "cosmetic": [
+    "identifiers",
+    "comments",
+    "layout"
+   ],
+   "ms": 2378
+  },
+  {
+   "id": "panda/s02_renamed_vars__Weak.lua",
+   "sha": "3176363217e820ab",
+   "verdict": "content-differences",
+   "f1": 0.328,
+   "fn": [
+    0,
+    3
+   ],
+   "content": [
+    "functions",
+    "calls",
+    "strings",
+    "numbers",
+    "control-flow",
+    "residual-obfuscation"
+   ],
+   "cosmetic": [
+    "identifiers",
+    "comments",
+    "layout"
+   ],
+   "ms": 290
+  },
+  {
+   "id": "panda/s03_encoded_strings__Minify.lua",
+   "sha": "0865545e126be8ab",
+   "verdict": "cosmetic-only",
+   "f1": 0.9785,
+   "fn": [
+    0,
+    0
+   ],
+   "content": [],
+   "cosmetic": [
+    "identifiers",
+    "comments",
+    "layout"
+   ],
+   "ms": 19
+  },
+  {
+   "id": "panda/s04_control_flow__Medium.lua",
+   "sha": "2014b8e6bceb7c7f",
+   "verdict": "content-differences",
+   "f1": 0.1831,
+   "fn": [
+    1,
+    5
+   ],
+   "content": [
+    "functions",
+    "calls",
+    "strings",
+    "numbers",
+    "control-flow",
+    "residual-obfuscation"
+   ],
+   "cosmetic": [
+    "identifiers",
+    "comments",
+    "layout"
+   ],
+   "ms": 2239
+  },
+  {
+   "id": "prometheus/s01_minify_basic__Medium.lua",
+   "sha": "8461addca06eb07f",
+   "verdict": "content-differences",
+   "f1": 0.1705,
+   "fn": [
+    0,
+    4
+   ],
+   "content": [
+    "functions",
+    "calls",
+    "strings",
+    "numbers",
+    "control-flow",
+    "residual-obfuscation"
+   ],
+   "cosmetic": [
+    "identifiers",
+    "comments",
+    "layout"
+   ],
+   "ms": 1504
+  },
+  {
+   "id": "prometheus/s01_minify_basic__Minify.lua",
+   "sha": "6a4a4f0dea33f095",
+   "verdict": "cosmetic-only",
+   "f1": 1,
+   "fn": [
+    4,
+    4
+   ],
+   "content": [],
+   "cosmetic": [
+    "identifiers",
+    "comments",
+    "layout"
+   ],
+   "ms": 19
+  },
+  {
+   "id": "prometheus/s01_minify_basic__Strong.lua",
+   "sha": "e099323425af9975",
+   "verdict": "content-differences",
+   "f1": 0.0934,
+   "fn": [
+    0,
+    4
+   ],
+   "content": [
+    "functions",
+    "calls",
+    "strings",
+    "numbers",
+    "control-flow",
+    "residual-obfuscation"
+   ],
+   "cosmetic": [
+    "identifiers",
+    "comments",
+    "layout"
+   ],
+   "ms": 4048
+  },
+  {
+   "id": "prometheus/s01_minify_basic__Weak.lua",
+   "sha": "6ee8ba051a8f00df",
+   "verdict": "content-differences",
+   "f1": 0.3005,
+   "fn": [
+    0,
+    4
+   ],
+   "content": [
+    "functions",
+    "calls",
+    "strings",
+    "numbers",
+    "control-flow",
+    "residual-obfuscation"
+   ],
+   "cosmetic": [
+    "identifiers",
+    "comments",
+    "layout"
+   ],
+   "ms": 488
+  },
+  {
+   "id": "prometheus/s01_minify_basic__step-AddVararg.lua",
+   "sha": "28c501175aa772f0",
+   "verdict": "cosmetic-only",
+   "f1": 1,
+   "fn": [
+    4,
+    4
+   ],
+   "content": [],
+   "cosmetic": [
+    "identifiers",
+    "comments",
+    "layout"
+   ],
+   "ms": 21
+  },
+  {
+   "id": "prometheus/s01_minify_basic__step-AntiTamper.lua",
+   "sha": "742fe4dda5b0bd0b",
+   "verdict": "cosmetic-only",
+   "f1": 1,
+   "fn": [
+    4,
+    4
+   ],
+   "content": [],
+   "cosmetic": [
+    "identifiers",
+    "comments",
+    "layout"
+   ],
+   "ms": 24
+  },
+  {
+   "id": "prometheus/s01_minify_basic__step-ConstantArray.lua",
+   "sha": "8006a15337eb36a0",
+   "verdict": "content-differences",
+   "f1": 0.3539,
+   "fn": [
+    2,
+    4
+   ],
+   "content": [
+    "functions",
+    "calls",
+    "strings",
+    "numbers",
+    "control-flow",
+    "residual-obfuscation"
+   ],
+   "cosmetic": [
+    "identifiers",
+    "comments",
+    "layout"
+   ],
+   "ms": 136
+  },
+  {
+   "id": "prometheus/s01_minify_basic__step-EncryptStrings.lua",
+   "sha": "a438714883b0849e",
+   "verdict": "content-differences",
+   "f1": 0.5166,
+   "fn": [
+    2,
+    4
+   ],
+   "content": [
+    "functions",
+    "calls",
+    "strings",
+    "numbers",
+    "control-flow"
+   ],
+   "cosmetic": [
+    "identifiers",
+    "comments",
+    "layout"
+   ],
+   "ms": 76
+  },
+  {
+   "id": "prometheus/s01_minify_basic__step-NumbersToExpressions.lua",
+   "sha": "0e5b0f0566d247a5",
+   "verdict": "cosmetic-only",
+   "f1": 1,
+   "fn": [
+    4,
+    4
+   ],
+   "content": [],
+   "cosmetic": [
+    "identifiers",
+    "comments",
+    "layout"
+   ],
+   "ms": 22
+  },
+  {
+   "id": "prometheus/s01_minify_basic__step-ProxifyLocals.lua",
+   "sha": "d136540ccf351ae2",
+   "verdict": "cosmetic-only",
+   "f1": 0.9298,
+   "fn": [
+    4,
+    4
+   ],
+   "content": [],
+   "cosmetic": [
+    "identifiers",
+    "comments",
+    "layout"
+   ],
+   "ms": 28
+  },
+  {
+   "id": "prometheus-2026-11/s01_minify_basic__Medium.lua",
+   "sha": "6a7d6903d152aed5",
+   "verdict": "content-differences",
+   "f1": 0.074,
+   "fn": [
+    0,
+    4
+   ],
+   "content": [
+    "functions",
+    "calls",
+    "strings",
+    "numbers",
+    "control-flow",
+    "residual-obfuscation"
+   ],
+   "cosmetic": [
+    "identifiers",
+    "comments",
+    "layout"
+   ],
+   "ms": 7265
+  },
+  {
+   "id": "prometheus-2026-11/s01_minify_basic__Strong.lua",
+   "sha": "b2380eec2c93ddab",
+   "verdict": "content-differences",
+   "f1": 0.0561,
+   "fn": [
+    0,
+    4
+   ],
+   "content": [
+    "functions",
+    "calls",
+    "strings",
+    "numbers",
+    "control-flow",
+    "wrappers",
+    "residual-obfuscation"
+   ],
+   "cosmetic": [
+    "identifiers",
+    "comments",
+    "layout"
+   ],
+   "ms": 9295
+  },
+  {
+   "id": "prometheus-2026-11/s01_minify_basic__Weak.lua",
+   "sha": "6aa757702555e71d",
+   "verdict": "content-differences",
+   "f1": 0.3128,
+   "fn": [
+    0,
+    4
+   ],
+   "content": [
+    "functions",
+    "calls",
+    "strings",
+    "numbers",
+    "control-flow",
+    "residual-obfuscation"
+   ],
+   "cosmetic": [
+    "identifiers",
+    "comments",
+    "layout"
+   ],
+   "ms": 540
+  },
+  {
+   "id": "prometheus-2026-11/s02_renamed_vars__Medium.lua",
+   "sha": "0ec6e63cd701f43c",
+   "verdict": "content-differences",
+   "f1": 0.0875,
+   "fn": [
+    0,
+    3
+   ],
+   "content": [
+    "functions",
+    "calls",
+    "strings",
+    "numbers",
+    "control-flow",
+    "residual-obfuscation"
+   ],
+   "cosmetic": [
+    "identifiers",
+    "comments",
+    "layout"
+   ],
+   "ms": 6815
+  },
+  {
+   "id": "prometheus-2026-11/s02_renamed_vars__Strong.lua",
+   "sha": "3d9cf61614048e25",
+   "verdict": "content-differences",
+   "f1": 0.065,
+   "fn": [
+    0,
+    3
+   ],
+   "content": [
+    "functions",
+    "calls",
+    "strings",
+    "numbers",
+    "control-flow",
+    "wrappers",
+    "residual-obfuscation"
+   ],
+   "cosmetic": [
+    "identifiers",
+    "comments",
+    "layout"
+   ],
+   "ms": 10190
+  },
+  {
+   "id": "prometheus-2026-11/s02_renamed_vars__Weak.lua",
+   "sha": "db51b0c1cf90726e",
+   "verdict": "content-differences",
+   "f1": 0.3329,
+   "fn": [
+    0,
+    3
+   ],
+   "content": [
+    "functions",
+    "calls",
+    "strings",
+    "numbers",
+    "control-flow",
+    "residual-obfuscation"
+   ],
+   "cosmetic": [
+    "identifiers",
+    "comments",
+    "layout"
+   ],
+   "ms": 457
+  },
+  {
+   "id": "prometheus-2026-11/s03_encoded_strings__Medium.lua",
+   "sha": "6dca021f07b1f99a",
+   "verdict": "content-differences",
+   "f1": 0.0458,
+   "fn": [
+    0,
+    0
+   ],
+   "content": [
+    "functions",
+    "calls",
+    "strings",
+    "numbers",
+    "control-flow",
+    "residual-obfuscation"
+   ],
+   "cosmetic": [
+    "identifiers",
+    "comments",
+    "layout"
+   ],
+   "ms": 6779
+  },
+  {
+   "id": "prometheus-2026-11/s03_encoded_strings__Strong.lua",
+   "sha": "29bb09545bbf6b13",
+   "verdict": "content-differences",
+   "f1": 0.0284,
+   "fn": [
+    0,
+    0
+   ],
+   "content": [
+    "functions",
+    "calls",
+    "strings",
+    "numbers",
+    "control-flow",
+    "wrappers",
+    "residual-obfuscation"
+   ],
+   "cosmetic": [
+    "identifiers",
+    "comments",
+    "layout"
+   ],
+   "ms": 8880
+  },
+  {
+   "id": "prometheus-2026-11/s03_encoded_strings__Weak.lua",
+   "sha": "2b6eeba1edab8eb2",
+   "verdict": "content-differences",
+   "f1": 0.16,
+   "fn": [
+    0,
+    0
+   ],
+   "content": [
+    "functions",
+    "calls",
+    "strings",
+    "numbers",
+    "control-flow",
+    "residual-obfuscation"
+   ],
+   "cosmetic": [
+    "identifiers",
+    "comments",
+    "layout"
+   ],
+   "ms": 470
+  },
+  {
+   "id": "prometheus-2026-11/s04_control_flow__Medium.lua",
+   "sha": "73b8eee6388db479",
+   "verdict": "content-differences",
+   "f1": 0.099,
+   "fn": [
+    0,
+    5
+   ],
+   "content": [
+    "functions",
+    "calls",
+    "strings",
+    "numbers",
+    "control-flow",
+    "residual-obfuscation"
+   ],
+   "cosmetic": [
+    "identifiers",
+    "comments",
+    "layout"
+   ],
+   "ms": 7975
+  },
+  {
+   "id": "prometheus-seeds/s01_minify_basic__Strong.lua",
+   "sha": "d6fc9f45c4a1b3f9",
+   "verdict": "content-differences",
+   "f1": 0.1465,
+   "fn": [
+    0,
+    4
+   ],
+   "content": [
+    "functions",
+    "calls",
+    "strings",
+    "numbers",
+    "control-flow",
+    "residual-obfuscation"
+   ],
+   "cosmetic": [
+    "identifiers",
+    "comments",
+    "layout"
+   ],
+   "ms": 3521
+  },
+  {
+   "id": "prometheus-seeds/s02_renamed_vars__Medium.lua",
+   "sha": "c5c1e0a198724ffd",
+   "verdict": "content-differences",
+   "f1": 0.184,
+   "fn": [
+    0,
+    3
+   ],
+   "content": [
+    "functions",
+    "calls",
+    "strings",
+    "numbers",
+    "control-flow",
+    "residual-obfuscation"
+   ],
+   "cosmetic": [
+    "identifiers",
+    "comments",
+    "layout"
+   ],
+   "ms": 1393
+  },
+  {
+   "id": "prometheus-seeds/s02_renamed_vars__step-Vmify.lua",
+   "sha": "841921b5cbb163a9",
+   "verdict": "content-differences",
+   "f1": 0.8852,
+   "fn": [
+    1,
+    3
+   ],
+   "content": [
+    "functions",
+    "numbers",
+    "control-flow"
+   ],
+   "cosmetic": [
+    "identifiers",
+    "comments",
+    "layout"
+   ],
+   "ms": 84
+  },
+  {
+   "id": "prometheus-seeds/s03_encoded_strings__Medium.lua",
+   "sha": "b092f8096fe3fa83",
+   "verdict": "content-differences",
+   "f1": 0.095,
+   "fn": [
+    0,
+    0
+   ],
+   "content": [
+    "functions",
+    "calls",
+    "strings",
+    "numbers",
+    "control-flow",
+    "residual-obfuscation"
+   ],
+   "cosmetic": [
+    "identifiers",
+    "comments",
+    "layout"
+   ],
+   "ms": 1537
+  },
+  {
+   "id": "prometheus-seeds/s03_encoded_strings__step-Vmify.lua",
+   "sha": "1a00fc0e51f78ecb",
+   "verdict": "content-differences",
+   "f1": 0.7788,
+   "fn": [
+    0,
+    0
+   ],
+   "content": [
+    "strings",
+    "numbers",
+    "control-flow"
+   ],
+   "cosmetic": [
+    "identifiers",
+    "comments",
+    "layout"
+   ],
+   "ms": 74
+  },
+  {
+   "id": "prometheus-seeds/s04_control_flow__Strong.lua",
+   "sha": "67b69c2ad33b5ad1",
+   "verdict": "content-differences",
+   "f1": 0.1703,
+   "fn": [
+    1,
+    5
+   ],
+   "content": [
+    "functions",
+    "calls",
+    "strings",
+    "numbers",
+    "control-flow",
+    "residual-obfuscation"
+   ],
+   "cosmetic": [
+    "identifiers",
+    "comments",
+    "layout"
+   ],
+   "ms": 3880
+  },
+  {
+   "id": "prometheus-seeds/s05_nested_functions__Strong.lua",
+   "sha": "49059288dafcb199",
+   "verdict": "content-differences",
+   "f1": 0.1887,
+   "fn": [
+    1,
+    15
+   ],
+   "content": [
+    "functions",
+    "calls",
+    "strings",
+    "numbers",
+    "control-flow",
+    "residual-obfuscation"
+   ],
+   "cosmetic": [
+    "identifiers",
+    "comments",
+    "layout"
+   ],
+   "ms": 3675
+  },
+  {
+   "id": "prometheus-seeds/s06_combined__Strong.lua",
+   "sha": "0dfbd17013294ffe",
+   "verdict": "content-differences",
+   "f1": 0.1816,
+   "fn": [
+    0,
+    13
+   ],
+   "content": [
+    "functions",
+    "calls",
+    "strings",
+    "numbers",
+    "control-flow",
+    "residual-obfuscation"
+   ],
+   "cosmetic": [
+    "identifiers",
+    "comments",
+    "layout"
+   ],
+   "ms": 4558
+  },
+  {
+   "id": "prometheus-seeds/s07_roblox_style__Medium.lua",
+   "sha": "a364b78c60a825c9",
+   "verdict": "content-differences",
+   "f1": 0.0987,
+   "fn": [
+    0,
+    2
+   ],
+   "content": [
+    "functions",
+    "calls",
+    "strings",
+    "numbers",
+    "control-flow",
+    "residual-obfuscation"
+   ],
+   "cosmetic": [
+    "identifiers",
+    "comments",
+    "layout"
+   ],
+   "ms": 1931
+  },
+  {
+   "id": "prometheus-seeds/s07_roblox_style__step-Vmify.lua",
+   "sha": "36ded47fc5e9245b",
+   "verdict": "cosmetic-only",
+   "f1": 0.9341,
+   "fn": [
+    2,
+    2
+   ],
+   "content": [],
+   "cosmetic": [
+    "identifiers",
+    "comments"
+   ],
+   "ms": 63
+  },
+  {
+   "id": "simple_html/s02_renamed_vars__default.lua",
+   "sha": "dcd66b867d7cceff",
+   "verdict": "cosmetic-only",
+   "f1": 1,
+   "fn": [
+    3,
+    3
+   ],
+   "content": [],
+   "cosmetic": [
+    "identifiers",
+    "comments",
+    "layout"
+   ],
+   "ms": 37
+  },
+  {
+   "id": "simple_html/s03_encoded_strings__default.lua",
+   "sha": "598ab2d215aa3a98",
+   "verdict": "cosmetic-only",
+   "f1": 0.9785,
+   "fn": [
+    0,
+    0
+   ],
+   "content": [],
+   "cosmetic": [
+    "identifiers",
+    "comments",
+    "layout"
+   ],
+   "ms": 25
+  },
+  {
+   "id": "simple_html/s04_control_flow__default.lua",
+   "sha": "9227868c53c57539",
+   "verdict": "cosmetic-only",
+   "f1": 1,
+   "fn": [
+    5,
+    5
+   ],
+   "content": [],
+   "cosmetic": [
+    "identifiers",
+    "comments",
+    "layout"
+   ],
+   "ms": 38
+  },
+  {
+   "id": "simple_html/s05_nested_functions__default.lua",
+   "sha": "903ecb3668aaadb5",
+   "verdict": "cosmetic-only",
+   "f1": 1,
+   "fn": [
+    15,
+    15
+   ],
+   "content": [],
+   "cosmetic": [
+    "identifiers",
+    "comments",
+    "layout"
+   ],
+   "ms": 34
+  },
+  {
+   "id": "simple_html/s06_combined__default.lua",
+   "sha": "c490736fbdb7d5c0",
+   "verdict": "cosmetic-only",
+   "f1": 1,
+   "fn": [
+    13,
+    13
+   ],
+   "content": [],
+   "cosmetic": [
+    "identifiers",
+    "comments",
+    "layout"
+   ],
+   "ms": 50
+  },
+  {
+   "id": "zartha/s03_encoded_strings__default.lua",
+   "sha": "60931b55dbf28b6a",
+   "verdict": "cosmetic-only",
+   "f1": 0.9785,
+   "fn": [
+    0,
+    0
+   ],
+   "content": [],
+   "cosmetic": [
+    "identifiers",
+    "comments",
+    "layout"
+   ],
+   "ms": 76
+  },
+  {
+   "id": "zartha/s03_encoded_strings__encryptstrings.lua",
+   "sha": "4e4781b1c17c89ae",
+   "verdict": "cosmetic-only",
+   "f1": 0.9785,
+   "fn": [
+    0,
+    0
+   ],
+   "content": [],
+   "cosmetic": [
+    "identifiers",
+    "comments",
+    "layout"
+   ],
+   "ms": 87
+  },
+  {
+   "id": "zartha/s03_encoded_strings__flatten.lua",
+   "sha": "8ccae92808030873",
+   "verdict": "cosmetic-only",
+   "f1": 0.9785,
+   "fn": [
+    0,
+    0
+   ],
+   "content": [],
+   "cosmetic": [
+    "identifiers",
+    "comments",
+    "layout"
+   ],
+   "ms": 93
+  },
+  {
+   "id": "zartha/s03_encoded_strings__minify.lua",
+   "sha": "2c898314d8e7255d",
+   "verdict": "cosmetic-only",
+   "f1": 0.9785,
+   "fn": [
+    0,
+    0
+   ],
+   "content": [],
+   "cosmetic": [
+    "identifiers",
+    "comments",
+    "layout"
+   ],
+   "ms": 64
+  },
+  {
+   "id": "zartha/s04_control_flow__default.lua",
+   "sha": "b89b61abd65419be",
+   "verdict": "cosmetic-only",
+   "f1": 1,
+   "fn": [
+    5,
+    5
+   ],
+   "content": [],
+   "cosmetic": [
+    "identifiers",
+    "comments",
+    "layout"
+   ],
+   "ms": 111
+  },
+  {
+   "id": "zartha/s04_control_flow__encryptstrings.lua",
+   "sha": "e9e35778a45095cd",
+   "verdict": "cosmetic-only",
+   "f1": 1,
+   "fn": [
+    5,
+    5
+   ],
+   "content": [],
+   "cosmetic": [
+    "identifiers",
+    "comments",
+    "layout"
+   ],
+   "ms": 95
+  },
+  {
+   "id": "zartha/s04_control_flow__flatten.lua",
+   "sha": "fb769667b487da87",
+   "verdict": "cosmetic-only",
+   "f1": 1,
+   "fn": [
+    5,
+    5
+   ],
+   "content": [],
+   "cosmetic": [
+    "identifiers",
+    "comments",
+    "layout"
+   ],
+   "ms": 179
+  },
+  {
+   "id": "zartha/s04_control_flow__minify.lua",
+   "sha": "d34fffcd1530c36e",
+   "verdict": "cosmetic-only",
+   "f1": 1,
+   "fn": [
+    5,
+    5
+   ],
+   "content": [],
+   "cosmetic": [
+    "identifiers",
+    "comments",
+    "layout"
+   ],
+   "ms": 122
+  },
+  {
+   "id": "zartha/s05_nested_functions__default.lua",
+   "sha": "490ca8361e0ca010",
+   "verdict": "content-differences",
+   "f1": 0.9675,
+   "fn": [
+    13,
+    15
+   ],
+   "content": [
+    "functions"
+   ],
+   "cosmetic": [
+    "identifiers",
+    "comments",
+    "layout"
+   ],
+   "ms": 224
+  },
+  {
+   "id": "zartha/s05_nested_functions__encryptstrings.lua",
+   "sha": "540b216d3c759f17",
+   "verdict": "content-differences",
+   "f1": 0.9675,
+   "fn": [
+    13,
+    15
+   ],
+   "content": [
+    "functions"
+   ],
+   "cosmetic": [
+    "identifiers",
+    "comments",
+    "layout"
+   ],
+   "ms": 175
+  },
+  {
+   "id": "zenfus/s01_minify_basic__default.lua",
+   "sha": "d4968d5f56dc161f",
+   "verdict": "content-differences",
+   "f1": 0.0639,
+   "fn": [
+    0,
+    4
+   ],
+   "content": [
+    "functions",
+    "calls",
+    "strings",
+    "numbers",
+    "control-flow",
+    "wrappers",
+    "residual-obfuscation"
+   ],
+   "cosmetic": [
+    "identifiers",
+    "comments",
+    "layout"
+   ],
+   "ms": 694
+  },
+  {
+   "id": "zenfus/s03_encoded_strings__default.lua",
+   "sha": "69fd279c284b007c",
+   "verdict": "content-differences",
+   "f1": 0.0326,
+   "fn": [
+    0,
+    0
+   ],
+   "content": [
+    "functions",
+    "calls",
+    "strings",
+    "numbers",
+    "control-flow",
+    "wrappers",
+    "residual-obfuscation"
+   ],
+   "cosmetic": [
+    "identifiers",
+    "comments",
+    "layout"
+   ],
+   "ms": 756
+  }
+ ]
+}

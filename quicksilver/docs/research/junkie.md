@@ -2,7 +2,7 @@
 
 Prompt XXXII. Implementation: `src/loader/junkie.js`; generic-analyzer family and fetch hosts in `src/loader/analyze.js` + `api/_lib/safe-fetch.js`; handoff guard in `api/fetch.js`. Tests: `tests/xxxii-junkie.test.mjs`.
 
-Sources read in full (saved to the git-ignored `local/junkie/docs/`, fetched 2026-11-30 from `docs.jnkie.com`, the documentation's own `llms.txt` index): the Roblox SDK pages (Public SDK, Configuration, Error Handling, Runtime variables, Inline UI, External Loader, Premium-only, Keyless), the REST API pages (Services, Providers, Integrations, Keys, HWID Bans, Live Users, Models, Custom Tiers), the integration and shop-webhook pages. Endpoint behaviour was then verified directly against `api.jnkie.com` (results below).
+Sources (saved to the git-ignored `local/junkie/docs/`, fetched 2026-11-30 from `docs.jnkie.com` through the documentation's own `llms.txt` index; all 35 pages downloaded). **Read in full:** Public SDK, Configuration for SDK, External Loader, Premium-only setup, and the error tables of Error Handling. **Read by search** (for script, loader, build, obfuscation, session, rate-limit and terms statements, then the passages found read in full): Runtime variables, Inline UI, Keyless setup, Custom Key Tiers, the integration, Discord and shop-webhook pages. **REST API pages:** the 34 operations enumerated from the OpenAPI documents they embed (Prompt XXXIV). Endpoint behaviour was then verified directly against `api.jnkie.com` (results below). _(Corrected in Prompt XXXIV: this paragraph previously said the whole set was read in full.)_
 
 This supersedes the "no developer docs found" note for Junkie in `docs/REPORT-XIX.md` and `docs/API-CATALOGUE.md`: the developer documentation does exist, at `docs.jnkie.com`.
 

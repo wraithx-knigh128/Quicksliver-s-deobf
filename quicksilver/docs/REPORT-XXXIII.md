@@ -1,5 +1,8 @@
 # Report XXXIII — The Junkie end-to-end reconstruction challenge: two real samples
 
+> **Corrected in Prompt XXXIV (`docs/REPORT-XXXIV.md`).** Two statements below were wrong about what the production pipeline did. (1) "The guard is identified and reported, never decoded" described the Junkie-specific analysis only: the generic passes did rewrite the guard (renaming locals, folding its string fragments into readable literals, unwrapping it), so much so that it could not be recognised in the output. (2) The UI library at `cdn.jnkie.com` was described as not retrieved, but the pipeline tried to fetch it as an ordinary dependency. Both are fixed and tested in Prompt XXXIV; the findings about what the two files are (UI loaders with a protected-loader stub, the program delivered at run time) stand.
+
+
 ## Starting point
 
 Branch `ccr-17f6469c-lf3p64`, latest commit `d02b9a0` (Prompt XXXII). The two samples supplied as download URLs:

@@ -12,6 +12,14 @@
 // surrounding bit32 call. Each candidate rewrite is then *verified* to agree with the original mod 2^32 on all 0/1 corner inputs and on a
 // batch of random/edge inputs (exact BigInt evaluation). A rewrite is accepted only if it is verified and strictly smaller. Verification
 // makes the pass safe by construction: a mistake in a structural rule is rejected rather than applied. Nothing is executed.
+//
+// Parent context (KNOWN-ISSUES #119, Prompt XXXIV). A wrapper that reduces to a *bare* operand (`bit32.bor(x, 0)` -> `x`) may not be replaced where it
+// stands, because the call it replaces returns a uint32 and a bare `x` need not be one. But when the wrapper is an operand of another bit32 call that
+// itself coerces that operand to uint32, the coercion is applied to `x` instead, giving the same value: coerce(coerce(x) | 0) == coerce(x). Luau's own
+// source says which operand positions coerce (VM/src/lbitlib.cpp, MIT): band/bor/bxor and btest every operand (lines 24, 47, 57), bnot its operand (64),
+// lshift/rshift/arshift/lrotate/rrotate/extract/countlz/countrz/byteswap only their first (94, 99, 104-105, 121, 161, 183, 199, 215; the second is read
+// with luaL_checkinteger, a count, not a uint32), replace its first two (171-172). The rewrite is therefore applied at the parent, per position, and
+// still only when the evaluator agrees with the original modulo 2^32 on every 0/1 corner and on the random and edge inputs.
 
 import { transform } from '../core/walk.js';
 
@@ -27,6 +35,23 @@ function bitFn(e) {
   const o = unparen(x.fn.obj);
   if (!o || o.type !== 'Name' || o.name !== 'bit32' || !x.fn.key || x.fn.key.type !== 'String') return null;
   return BIT.has(x.fn.key.value) ? x.fn.key.value : null;
+}
+
+// Which operand positions of each bit32 function are coerced to uint32 by Luau's luaL_checkunsigned (VM/src/lbitlib.cpp). 'all' = every operand.
+const COERCES = {
+  band: 'all', bor: 'all', bxor: 'all', btest: 'all', bnot: [0],
+  lshift: [0], rshift: [0], arshift: [0], lrotate: [0], rrotate: [0], extract: [0], replace: [0, 1], countlz: [0], countrz: [0], byteswap: [0],
+};
+
+/** The bit32 function a call names, and whether it coerces operand `i` to uint32 (null for any other call). */
+function coercion(e) {
+  const x = unparen(e);
+  if (!x || x.type !== 'Call' || !x.fn || x.fn.type !== 'Index') return null;
+  const o = unparen(x.fn.obj);
+  if (!o || o.type !== 'Name' || o.name !== 'bit32' || !x.fn.key || x.fn.key.type !== 'String') return null;
+  const spec = COERCES[x.fn.key.value];
+  if (!spec) return null;
+  return { fn: x.fn.key.value, coerces: (i) => spec === 'all' || spec.includes(i) };
 }
 
 /** Is `e` within the pure bit32 fragment? Collects variable names; caps distinct vars so corner enumeration stays small. */
@@ -147,25 +172,46 @@ export function simplifyBit32Identities(ast, { budget = 600 } = {}) {
   let tried = 0;
   transform(ast, {
     expr(e) {
-      if (tried >= budget || !bitFn(e)) return undefined;
-      const vars = new Set();
-      if (!pure(e, vars)) return undefined;                   // whole node must be pure for the soundness argument
+      if (tried >= budget) return undefined;
+      const ctx = coercion(e);
+      if (!ctx) return undefined;
       tried++;
-      const cand = simplifyCall(e);
-      if (!cand) return undefined;
-      // Soundness gate: a bit32 call returns an unsigned 32-bit value, so a replacement is accepted only when it is intrinsically uint32 —
-      // another bit32 call, or an unsigned integer literal. A bare variable or arithmetic expression would lose the uint32 coercion the
-      // original call applied (e.g. a free `a` could be negative or ≥ 2^32), so such a reduction is refused.
-      if (!bitFn(cand) && unparen(cand).type !== 'Number') return undefined;
-      if (nodeSize(cand) >= nodeSize(e)) return undefined;    // keep only genuine reductions
-      const vlist = [...vars].sort();
-      const tests = [...assignments(vlist.length <= 8 ? vlist : vlist.slice(0, 8)), ...randomInputs(vlist)];
-      if (!agrees(e, cand, tests)) return undefined;          // safety net: reject any rewrite that is not provably equal here
-      changed++;
-      return cand;
+      let cur = e;
+      let touched = false;
+
+      // (1) operands this call coerces to uint32 anyway: a pure bit32 wrapper there may reduce to a bare operand, because the coercion is applied to it here
+      const args = e.args.map((a, i) => {
+        if (!ctx.coerces(i)) return a;
+        const x = unparen(a);
+        if (!bitFn(x)) return a;
+        const vars = new Set();
+        if (!pure(x, vars)) return a;
+        const cand = simplifyCall(x);
+        if (!cand || nodeSize(cand) >= nodeSize(x)) return a;
+        if (!agrees(x, cand, testInputs(vars))) return a;       // modulo 2^32 on every corner and on random/edge inputs; otherwise untouched
+        touched = true; changed++;
+        return cand;
+      });
+      if (touched) cur = { ...e, args };
+
+      // (2) the call itself, as before: only a pure bit32 call, and only a result that is intrinsically uint32
+      if (bitFn(cur)) {
+        const vars = new Set();
+        if (pure(cur, vars)) {
+          const cand = simplifyCall(cur);
+          if (cand && (bitFn(cand) || unparen(cand).type === 'Number') && nodeSize(cand) < nodeSize(cur) && agrees(cur, cand, testInputs(vars))) { changed++; return cand; }
+        }
+      }
+      return touched ? cur : undefined;
     },
   });
   return changed;
+}
+
+/** The 0/1 corners and the random/edge inputs a rewrite is checked on. */
+function testInputs(vars) {
+  const vlist = [...vars].sort();
+  return [...assignments(vlist.length <= 8 ? vlist : vlist.slice(0, 8)), ...randomInputs(vlist)];
 }
 
 // exported for tests

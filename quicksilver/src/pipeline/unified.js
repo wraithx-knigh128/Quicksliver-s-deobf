@@ -466,6 +466,11 @@ export async function deobfuscate(input, deps, opts = {}) {
     const svc = (a.families || []).map((f) => f.name).filter(Boolean);
     const own = a.payload && a.payload.ownProgram;
     loaderNotes.push(`${who} is ${own ? 'a program that also loads code' : node.loaderAfterReconstruction ? 'an obfuscated loader (read from its reconstruction)' : 'a loader'}: ${plural((a.requests || []).length, 'request')} (${[...new Set((a.requests || []).map((r) => r.api))].slice(0, 3).join(', ')})${svc.length ? `; service: ${svc.join(', ')}` : ''}.${own ? ' Its own program is reconstructed; what it loads is retrieved as dependencies where a route allows.' : ''}`);
+    // a Junkie loader: say what the file is made of and where the creator's program is, which the generic sentence above cannot
+    if (a.junkie && a.junkie.uiLoader) {
+      const c = a.junkie.config || {};
+      loaderNotes.push(`Junkie UI loader${c.Service ? ` (service ${c.Service})` : ''}: the file holds the creator\u2019s UI configuration${a.junkie.antiTamper ? ' and Junkie\u2019s protected loader' : ''}; the creator\u2019s program is delivered at run time after the key check and is not in the file. The UI library it loads is the service\u2019s client runtime and is not retrieved.`);
+    }
     set('loader', 'done', loaderNotes.join(' → '));
   }
 

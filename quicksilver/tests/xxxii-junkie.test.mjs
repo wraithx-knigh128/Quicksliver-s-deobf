@@ -12,7 +12,7 @@ import { ALLOWED_HOSTS } from '../api/_lib/safe-fetch.js';
 import { createHandler } from '../api/fetch.js';
 
 const TOKEN = 'a'.repeat(64);
-const otherToken = '9b02fcacb10a15904cf3f99e668629430c9f841b2f5b3468217173302f4b3087';
+const otherToken = '0123456789abcdef'.repeat(4);   // a synthetic 64-hex token: no supplied token is kept in the repository
 
 const sdkLoader = `local Junkie = loadstring(game:HttpGet("https://jnkie.com/sdk/library.lua"))()
 Junkie.script_id = "${TOKEN}"

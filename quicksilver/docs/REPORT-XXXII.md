@@ -6,7 +6,7 @@
 
 ## 2. API investigation findings (Junkie / jnkie.com)
 
-The screenshot and two sample URLs are the **Junkie** Roblox key system. Its developer documentation **does** exist at `docs.jnkie.com` (the earlier "no developer docs" note in `REPORT-XIX.md`/`API-CATALOGUE.md` is now corrected). The full documentation set was read (saved to the git-ignored `local/junkie/docs/`); findings and sources are in **`docs/research/junkie.md`**.
+The screenshot and two sample URLs are the **Junkie** Roblox key system. Its developer documentation **does** exist at `docs.jnkie.com` (the earlier "no developer docs" note in `REPORT-XIX.md`/`API-CATALOGUE.md` is now corrected). The full documentation set was read (saved to the git-ignored `local/junkie/docs/`); findings and sources are in **`docs/research/junkie.md`**. _(Corrected in Prompt XXXIV: all 35 pages were downloaded, but the SDK pages were read in full and the rest by search; see `docs/research/junkie.md`.)_
 
 Model: a creator uploads a script; Junkie hosts it behind a **public token** and delivers it through a public, credential-free endpoint. The key and any paid-tier check run **at run time inside the delivered loader**, not at download time (the SDK's `load_script()` "only requires `script_id`"; "the downloaded protected loader performs its own authentication").
 

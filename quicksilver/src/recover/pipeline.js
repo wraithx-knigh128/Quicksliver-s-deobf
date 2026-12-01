@@ -13,6 +13,7 @@ import { detect } from '../detect/detect.js';
 import { foldPass } from '../passes/fold.js';
 import { simplifyMBA } from '../passes/mba.js';
 import { simplifyBit32Identities } from '../passes/bit32id.js';
+import { looksLikeJunkieLoader, holdOutProtectedLoader, restoreProtectedLoader } from './junkie.js';
 import { simplifyPass, snapshotUnused } from '../passes/simplify.js';
 import { evaluatePass } from '../passes/evaluate.js';
 import { renamePass } from '../passes/rename.js';
@@ -441,6 +442,18 @@ export function recover(source, userOptions = {}) {
   const run = new Run(parsed.ast, options);
   if (keywordRepair) run.record('keyword.repair', 'Restore a keyword the generator renamed', { status: 'applied', changed: keywordRepair.count, detail: { keyword: keywordRepair.keyword, name: keywordRepair.name, places: keywordRepair.count, note: `the generator's renamer wrote every \`${keywordRepair.keyword}\` as ${keywordRepair.name}, so the script is not valid Lua as shipped; the name is never declared and stands exactly where \`${keywordRepair.keyword}\` is missing` }, ms: 0 });
   if (zarthaRepair) run.record('zartha.repair', 'Mend the line breaks the Zartha generator wrote as text', { status: 'applied', changed: zarthaRepair, detail: { places: zarthaRepair, note: 'the LOADBOOL template writes `\\n\\t` inside a string where it means a line break, so the script is not valid Lua as shipped' }, ms: 0 });
+  // Junkie: the protected-loader stub the service appends after the creator's UI Source is vendor delivery code, not the user's program. It is held out of
+  // the generic passes and put back exactly as shipped before printing (src/recover/junkie.js); the program it delivers is not in the file.
+  let junkieHeld = null;
+  if (looksLikeJunkieLoader(source)) {
+    const h = holdOutProtectedLoader(run.ast);
+    if (h.held) {
+      junkieHeld = h.held;
+      run.record('junkie.protected-loader', 'Leave Junkie\u2019s protected loader exactly as shipped (the program it delivers is not in this file)', { status: 'applied', changed: 0, ms: 0, detail: { programInFile: false, family: 'junkie', heldStatements: h.info.statements, why: 'This is a Junkie loader: the creator\u2019s UI configuration is in the file, and the protected loader that follows it authenticates at run time and delivers the creator\u2019s program from the service. That program is not in this file, so none of it is reconstructed here.', note: 'Junkie places its protected loader after the creator\u2019s UI Source; it authenticates at run time and delivers the creator\u2019s code from the service, so that code is not part of this file. The loader is not decoded, simplified or renamed here.' } });
+    } else {
+      run.record('junkie.protected-loader', 'Leave Junkie\u2019s protected loader exactly as shipped (not possible here)', { status: 'skipped', changed: 0, ms: 0, detail: h.skipped });
+    }
+  }
   // after a layer is unwrapped: add what the payload shows to what the wrapper showed
   const refreshDetection = () => {
     const inner = detect(print(run.ast), run.ast);
@@ -792,6 +805,7 @@ export function recover(source, userOptions = {}) {
     }
   }
 
+  if (junkieHeld) restoreProtectedLoader(run.ast, junkieHeld);
   // ---- output and validation --------------------------------------------------------------------------------
   let output;
   try {

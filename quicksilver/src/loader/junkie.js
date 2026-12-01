@@ -70,7 +70,7 @@ const memberKey = (node) => {
 // content-addressed public-download CDN object (<sha256>.lua, reached only via the 302 from the download endpoint).
 const UI_LIBRARY_RE = /https?:\/\/cdn\.jnkie\.com\/([A-Za-z0-9._-]+\.lua)\b/i;
 const isSha256Lua = (name) => /^[0-9a-f]{64}\.lua$/i.test(name);
-const ANTITAMPER_RE = /JNKIE Loader|tampering or debugging of protected scripts|global blacklist from JNKIE/i;
+export const ANTITAMPER_RE = /JNKIE Loader|tampering or debugging of protected scripts|global blacklist from JNKIE/i;
 
 // Read the named string/number fields of a `{ Service = "x", Identifier = "y", ... }` table (the readable loader config). Values are the
 // loader's own configuration; per docs.jnkie.com these are not private credentials ("these values are not private API credentials").
@@ -88,6 +88,52 @@ function tableConfig(node) {
     else if (v.type === 'Number') out[key] = v.value;
   }
   return Object.keys(out).length ? out : null;
+}
+
+// The addresses a success callback loads: `loadstring(game:HttpGet("<url>"))()` inside the function the key UI calls once a key validated.
+function collectGated(func, out) {
+  walk(func.body, (n) => {
+    if (n.type === 'MethodCall' && /^HttpGet(Async)?$/.test(n.name || '')) {
+      const url = STR(n.args && n.args[0]);
+      if (url) out.push({ url, line: n.line || null, via: 'OnSuccess' });
+    }
+    return undefined;
+  });
+}
+
+// UI-library documentation the file's header names (`-- https://github.com/<owner>/<repo>...`): the library's own README documents LaunchJunkie.
+function headerDocs(source) {
+  const out = [];
+  for (const line of source.split('\n').slice(0, 12)) {
+    const m = line.match(/^\s*--+\s*(https:\/\/github\.com\/[\w.-]+\/[\w.-]+[^\s]*)/);
+    if (m) out.push(m[1]);
+    else if (line.trim() && !/^\s*--/.test(line)) break;
+  }
+  return out;
+}
+
+const RUNTIME_REASON = 'Junkie client runtime (the SDK library or a UI library): the service\u2019s own code that runs its key flow. It is documented at docs.jnkie.com and, for UI libraries, in the library\u2019s own repository. It is not retrieved or reconstructed here, the same boundary as for other services\u2019 client runtimes.';
+const GATED_REASON = 'This address is loaded from the key UI\u2019s success callback, so it sits behind a Junkie key gate. Only the key holder or the script\u2019s owner may obtain it through the service; if you are authorised, paste its content. (The vendor\u2019s own documentation notes that such a client-side gate can be changed by whoever runs it; that is not a reason to fetch around it.)';
+
+/**
+ * What may be retrieved automatically for one request of a Junkie loader. Returns null when the generic rules apply (the documented public
+ * download, a content-addressed CDN object, or an address that has nothing to do with Junkie), otherwise a retrieval verdict.
+ * @param {{url?: string, template?: string, host?: string, line?: number|null}} req
+ * @param {object|null} analysis result of analyzeJunkie for the same source
+ */
+export function retrievalPolicy(req, analysis) {
+  if (!analysis) return null;
+  const host = String(req.host || '').toLowerCase();
+  const raw = req.url || req.template || '';
+  if (/(^|\.)jnkie\.com$/.test(host)) {
+    let path = '';
+    try { path = new URL(raw).pathname; } catch { /* a template with holes: treated as runtime code below */ }
+    if (host === 'api.jnkie.com' && DOWNLOAD_PATH_RE.test(path)) return null;           // the documented public download
+    if (host === 'cdn.jnkie.com' && isSha256Lua(path.replace(/^\//, ''))) return null;  // a content-addressed object of that download
+    return { possible: false, route: 'none', reason: RUNTIME_REASON };
+  }
+  if (analysis.gated && analysis.gated.some((g) => g.line && g.line === req.line)) return { possible: false, route: 'owner', reason: GATED_REASON };
+  return null;
 }
 
 /**
@@ -111,6 +157,7 @@ export function analyzeJunkie(source) {
   let scriptIdLine = null;
   let uiLoader = false;
   let launchConfig = null;
+  const gated = [];
 
   if (ast) {
     // collect simple `local x = "..."` bindings for one level of indirection (local id = "..."; J.script_id = id)
@@ -140,6 +187,17 @@ export function analyzeJunkie(source) {
       }
       // the appended anti-tamper guard block: a `do ... end` that carries the JNKIE tamper-warning template
       if (n.type === 'Do' && ANTITAMPER_RE.test(JSON.stringify(n))) add({ kind: 'anti-tamper', token: null, line: n.line || null });
+      // the UI library's success callback (`X.Callbacks.OnSuccess = function() ... end`, or an OnSuccess field of a table): in the documented
+      // external-loader pattern the hub's own script address sits inside it, behind the key UI. Those addresses are recorded as gated.
+      if (n.type === 'Assign' && Array.isArray(n.targets) && Array.isArray(n.values)) {
+        n.targets.forEach((t, i) => { if (memberKey(t) === 'OnSuccess' && n.values[i] && unparen(n.values[i]).type === 'Func') collectGated(unparen(n.values[i]), gated); });
+      }
+      if (n.type === 'Table' && Array.isArray(n.fields)) {
+        for (const f of n.fields) {
+          const key = f.kind === 'named' ? f.key : (f.kind === 'keyed' && unparen(f.key).type === 'String' ? unparen(f.key).value : null);
+          if (key === 'OnSuccess' && f.value && unparen(f.value).type === 'Func') collectGated(unparen(f.value), gated);
+        }
+      }
       // assignment to .script_id and redaction of .script_key / SCRIPT_KEY
       if (n.type === 'Assign' && Array.isArray(n.targets) && Array.isArray(n.values)) {
         n.targets.forEach((t, i) => {
@@ -223,6 +281,8 @@ export function analyzeJunkie(source) {
     sdkLoaded,
     uiLoader,
     config: launchConfig,
+    docs: headerDocs(source),
+    gated,
     antiTamper,
     references,
     secretsRedacted: secrets.length,

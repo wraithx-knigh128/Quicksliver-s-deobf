@@ -19,7 +19,7 @@
 
 import { parse } from '../core/parser.js';
 import { walk } from '../core/walk.js';
-import { analyzeJunkie } from './junkie.js';
+import { analyzeJunkie, retrievalPolicy as junkiePolicy } from './junkie.js';
 
 /** Hosts the deployment's link fetcher (/api/fetch) will read from; kept equal to api/_lib/safe-fetch.js ALLOWED_HOSTS (a test checks it). */
 export const FETCHABLE_HOSTS = new Set([
@@ -335,15 +335,17 @@ export function analyzeLoader(source, options = {}) {
   for (const f of LOADER_FAMILIES) if (f.marker && f.marker(source)) famIds.add(f.id);
   const families = [...famIds].map((id) => { const f = LOADER_FAMILIES.find((x) => x.id === id); return { id, name: f.name, service: f.service, access: f.access, case: f.case }; });
 
+  // The dedicated Junkie analysis (config, UI-loader form, protected loader, retrieval verdict) when this is a Junkie loader, so the Loader view
+  // shows the family-specific understanding rather than only the generic host-based recognition (src/loader/junkie.js). Guarded so a fault in
+  // the family-specific analysis can never break the generic loader analysis. Its retrieval policy is applied before the case is decided: the
+  // service's client runtime and addresses behind its key gate are not fetched automatically; the documented public download is.
+  let junkie = null;
+  if (families.some((f) => f.id === 'junkie')) { try { junkie = analyzeJunkie(source); } catch { junkie = null; } }
+  if (junkie) for (const r of requests) { const p = junkiePolicy(r, junkie); if (p) r.retrieval = p; }
+
   const arch = architectures({ ast, source, requests, flows, auth, payload, env });
   const isLoader = requests.length > 0;
   const { primary, also, explanation } = decideCase({ requests, families, auth, payload, arch, isLoader });
-
-  // Attach the dedicated Junkie analysis (config, UI-loader form, anti-tamper guard, retrieval verdict) when this is a Junkie loader, so the
-  // Loader view shows the family-specific understanding rather than only the generic host-based recognition (src/loader/junkie.js). Guarded so
-  // a fault in the family-specific analysis can never break the generic loader analysis.
-  let junkie = null;
-  if (families.some((f) => f.id === 'junkie')) { try { junkie = analyzeJunkie(source); } catch { junkie = null; } }
 
   return {
     ok: true, parsed: true, isLoader, stage: options.depth || 0, origin: options.origin || null,
