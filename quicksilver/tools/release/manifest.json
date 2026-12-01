@@ -1,0 +1,57 @@
+{
+  "schema": 1,
+  "about": "What a public release of QuickSilver may contain, and the evidence for it (Prompt XXXV). Read by tools/release/gates.mjs.",
+  "engines": [
+    {
+      "path": "api/_engine/moonsec",
+      "component": "moonsec-deobfuscator-js, a JavaScript port of tupsutumppu/MoonsecDeobfuscator",
+      "licence": "GPL-3.0",
+      "licenceFile": "api/_engine/moonsec/LICENSE",
+      "upstream": "https://github.com/tupsutumppu/MoonsecDeobfuscator",
+      "verified": "2026-12-01",
+      "evidence": "The upstream repository's LICENSE (GPL-3.0) is byte-identical to the vendored file; the port's package.json declares GPL-3.0. Run as a separate process; source distributed in this repository."
+    },
+    {
+      "path": "api/_engine/prometheus",
+      "component": "Prometheus Deobfuscator by LeakD",
+      "licence": "MIT",
+      "licenceFile": "api/_engine/prometheus/LICENSE",
+      "upstream": "https://github.com/prostone4/Prometheus-Deobfuscator",
+      "verified": "2026-12-01",
+      "evidence": "The upstream repository's LICENSE (MIT, Copyright (c) 2026 LeakD) is byte-identical to the vendored file; upstream package.json declares MIT."
+    }
+  ],
+  "ownAdapters": [
+    { "path": "api/_engine/luraph/service.py", "note": "QuickSilver's adapter for the Luraph engine; without the engine it reports 'not installed'" },
+    { "path": "api/_engine/luraph/NOTICE.md", "note": "the licence finding" }
+  ],
+  "notDistributed": [
+    { "path": "api/_engine/luraph/deobf", "reason": "third-party engine without a licence grant (docs/REPORT-XXXV.md section 1)" },
+    { "path": "api/_engine/luraph/notes", "reason": "the same engine's notes" },
+    { "path": "api/_engine/luraph/fixtures", "reason": "the same engine's regression sample" },
+    { "path": "local", "reason": "material supplied for analysis; git-ignored" },
+    { "path": "tests", "reason": "test corpus and fixtures are not part of the site" }
+  ],
+  "samples": {
+    "dir": "data/samples",
+    "groups": {
+      "Original programs (not obfuscated)": { "origin": "written for this project", "licenceFile": null },
+      "AI check examples (not obfuscated)": { "origin": "written for this project (constructed examples; placeholder names and invite)", "licenceFile": null },
+      "Prometheus (real tool output)": { "origin": "output of prometheus-lua/Prometheus on this project's programs", "licenceFile": "data/samples/LICENSES/prometheus-PROMETHEUS-LICENSE.txt" },
+      "Hercules (real tool output)": { "origin": "output of zeusssz/hercules-obfuscator on this project's programs", "licenceFile": "data/samples/LICENSES/hercules-Apache-2.0.txt" },
+      "IronBrew 2 (real tool output)": { "origin": "output of Trollicus/ironbrew-2 on this project's programs", "licenceFile": "data/samples/LICENSES/ironbrew-2-MIT.txt" },
+      "Zenfus (real tool output, VM; not recovered statically)": { "origin": "output of Zaenalos/Zenfus on this project's programs", "licenceFile": "data/samples/LICENSES/zenfus-MIT.txt" },
+      "AzureVM (real tool output; the VM presets are not recovered)": { "origin": "output of LionHub-Pino/AzureVM on this project's programs", "licenceFile": "data/samples/LICENSES/azurevm-MIT.txt" },
+      "Simple Lua obfuscator page (real tool output)": { "origin": "output of iamsopotatoe-coder/simple-lua-obfuscator on this project's programs", "licenceFile": "data/samples/LICENSES/simple-lua-obfuscator-MIT.txt" },
+      "Clyde (real tool output)": { "origin": "output of sfr-development/Lua-Obfuscator-Clyde-Protection on this project's programs", "licenceFile": "data/samples/LICENSES/clyde-MIT.txt" },
+      "Loadstring packers (written for this project)": { "origin": "written for this project", "licenceFile": null },
+      "Independent transformations (written for this project)": { "origin": "written for this project", "licenceFile": null }
+    }
+  },
+  "securityFindings": [
+    { "id": "S1", "severity": "medium", "status": "fixed", "where": "api/fetch.js", "finding": "The link fetcher had no rate limit: any client could use it as an unmetered proxy to the allowed hosts (4 MB per request).", "fix": "bounded per-client limit (QS_FETCH_RPM, default 30/min); tests/xxxv-release.test.mjs" },
+    { "id": "S2", "severity": "low", "status": "fixed", "where": "api/origin.js", "finding": "The per-address rate-limit table grew without bound for the life of an instance.", "fix": "oldest clients dropped past 5,000 entries" },
+    { "id": "S3", "severity": "medium", "status": "accepted", "where": "api/_lib/isolate.js on Vercel", "finding": "On Vercel the MoonSec and Prometheus engines run as a plain separate process (no namespaces: the function is not root), which can reach what the function's user can.", "fix": "Mitigated, not removed: only input QuickSilver's own detection recognises is sent; the MoonSec evaluator opens no io/os/load; entitlement, attestation, size, rate and concurrency limits; QS_ENGINE_MODE=off switches it off. Documented in the engines' NOTICE files." },
+    { "id": "S4", "severity": "info", "status": "accepted", "where": "vercel.json", "finding": "api/engine.js lists tools/isolate/run.sh in includeFiles, but /tools is excluded by .vercelignore, so the namespace runner is never deployed.", "fix": "No effect on Vercel (it cannot use namespaces); the engine reports 'process' isolation in every answer." }
+  ]
+}

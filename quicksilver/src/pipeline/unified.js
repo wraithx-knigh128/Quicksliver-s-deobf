@@ -23,9 +23,10 @@
 import { recognizeInput, parseGitHubRef, isGitHubLink, OUTCOMES as GH_OUTCOMES } from '../loader/github.js';
 import { processPayload } from '../loader/intel.js';
 import { selectAdapter } from './engines.js';
-import { classifyOutcome, OUTCOMES as RESULT_LABELS } from '../validate/outcome.js';
+import { classifyOutcome, OUTCOMES as RESULT_LABELS, validationStageStatus, deliveryStageStatus } from '../validate/outcome.js';
 import { parse } from '../core/parser.js';
 import { walk } from '../core/walk.js';
+import { analyzeAntiTamper } from '../antitamper/analyze.js';
 
 export const STAGES = Object.freeze([
   ['recognize', 'Input recognition'],
@@ -127,6 +128,7 @@ export async function deobfuscate(input, deps, opts = {}) {
     source: null,            // { class, label, message, address, retryAfter? }
     final: null,             // { name, output, outcome, isPayload, node }
     verdict: null,           // classifyOutcome() of what is delivered
+    antitamper: null,        // src/antitamper/analyze.js on the delivered program (read-only; names protection regions, never removes them)
     notes: [],
     ms: 0,
   };
@@ -149,13 +151,22 @@ export async function deobfuscate(input, deps, opts = {}) {
   const finish = () => {
     R.ms = Date.now() - t0;
     for (const s of stages) if (s.status === 'pending' || s.status === 'running') { s.status = 'skipped'; if (!s.detail) s.detail = 'Not reached.'; }
+    // Prompt XXXV: name any anti-tamper regions in what was delivered (the reconstructed program, or the loader when the payload is unavailable).
+    // Read-only — it classifies, it does not change the output or the verdict. Bounded, and never fatal to a run.
+    try {
+      const code = R.final && typeof R.final.output === 'string' ? R.final.output : text;
+      if (code && code.length <= 2_000_000) {
+        const at = analyzeAntiTamper(parse(code));
+        if (at.regions.length || at.decoys.length) R.antitamper = { summary: at.summary, regions: at.regions.map((g) => ({ id: g.id, lines: g.lines, fingerprint: g.fingerprint, understood: g.understood, separable: g.separable, mechanisms: g.mechanisms, interrupts: g.interrupts.map((i) => i.kind), why: g.why })), decoys: at.decoys };
+      }
+    } catch { /* analysis is best-effort; a parse failure here never fails the run */ }
     emit();
     return R;
   };
   const stop = (cls, message, extra = {}) => {
     R.source = { class: cls, label: SOURCE[cls], message, ...extra };
     R.verdict = classifyOutcome(cls === 'invalid' ? { input: { kind: 'text', error: message } } : { retrieval: { status: RETRIEVAL_STATUS[cls] || 'failed', reason: message } });
-    set('deliver', 'failed', `Nothing was delivered: ${message}`);
+    set('deliver', deliveryStageStatus(R.verdict, false), `Nothing was delivered: ${message}`);
     return finish();
   };
 
@@ -171,7 +182,7 @@ export async function deobfuscate(input, deps, opts = {}) {
     set('recognize', 'failed', recLabel);
     R.source = { class: 'input', label: SOURCE.input };
     R.verdict = classifyOutcome({ input: { kind: 'empty' } });
-    set('deliver', 'failed', 'Nothing to deobfuscate: paste a script, a loadstring or a link, or open a file.');
+    set('deliver', deliveryStageStatus(R.verdict, false), 'Nothing to deobfuscate: paste a script, a loadstring or a link, or open a file.');
     return finish();
   }
   set('recognize', 'done', `${recLabel}${rec.kind === 'script' || rec.kind === 'loader' ? ` ${plural(lines(text), 'line')}, ${text.length.toLocaleString('en')} bytes.` : ''}`);
@@ -498,7 +509,7 @@ export async function deobfuscate(input, deps, opts = {}) {
       // the loader's own code is offered only as what it is (obfuscated loaders are reconstructed so their requests can be read)
       const loaderOut = root && root.program && root.program.output;
       R.final = loaderOut ? { name: outName(root.name, 'loader'), output: loaderOut, outcome: root.program.result || null, isPayload: false, node: root } : null;
-      set('deliver', 'failed', `The payload was not obtained (${R.source.label.toLowerCase()}). ${loaderOut ? 'Only the loader’s own code is shown, labelled as the loader — it is not the payload.' : 'Nothing is delivered in its place.'}`);
+      set('deliver', deliveryStageStatus(R.verdict, false), `The payload was not obtained (${R.source.label.toLowerCase()}). ${loaderOut ? 'Only the loader’s own code is shown, labelled as the loader — it is not the payload.' : 'Nothing is delivered in its place.'}`);
       return finish();
     }
     const prog = node.program;
@@ -513,7 +524,7 @@ export async function deobfuscate(input, deps, opts = {}) {
     if (!prog) {
       R.verdict = node.st.result || classifyOutcome({ input: { kind: 'text', error: 'The content is not Lua.' } });
       for (const id of ['detect', 'transform', 'strings', 'vm', 'flow', 'functions', 'generate', 'validate']) if (byId[id].status === 'pending' || byId[id].status === 'running') set(id, 'skipped', 'The content is not a program.');
-      set('deliver', 'failed', `Nothing was delivered: ${R.verdict.reasons.join(' ') || R.verdict.label}`);
+      set('deliver', deliveryStageStatus(R.verdict, false), `Nothing was delivered: ${R.verdict.reasons.join(' ') || R.verdict.label}`);
       return finish();
     }
     reconstructionStages(prog, node);
@@ -526,10 +537,10 @@ export async function deobfuscate(input, deps, opts = {}) {
     if (prog.output != null) {
       R.final = { name: outName(node.name), output: prog.output, outcome: prog.result, isPayload: true, node, dependencies };
       const what = node === root ? (node.role === 'plain' ? 'The input, cleaned up' : 'The reconstructed program') : `The reconstructed payload of ${node.address}`;
-      set('deliver', R.verdict.outcome === 'validated' || R.verdict.outcome === 'syntax-valid-unverified' ? 'done' : 'warn', `${what}: ${R.final.name}, ${plural(lines(prog.output), 'line')} — ${R.verdict.label.toLowerCase()}.${dependencies.length ? ` Also delivered: ${dependencies.map((d) => `${d.name} (${ROLES[d.role] || d.role})`).join(', ')}.` : ''}`);
+      set('deliver', deliveryStageStatus(R.verdict, true), `${what}: ${R.final.name}, ${plural(lines(prog.output), 'line')} — ${R.verdict.label.toLowerCase()}.${dependencies.length ? ` Also delivered: ${dependencies.map((d) => `${d.name} (${ROLES[d.role] || d.role})`).join(', ')}.` : ''}`);
     } else {
       R.final = null;
-      set('deliver', 'failed', `No reconstruction was produced: ${R.verdict.reasons.join(' ') || R.verdict.label}`);
+      set('deliver', deliveryStageStatus(R.verdict, false), `No reconstruction was produced: ${R.verdict.reasons.join(' ') || R.verdict.label}`);
     }
     return finish();
   }
@@ -572,7 +583,7 @@ export async function deobfuscate(input, deps, opts = {}) {
     if (rv.residual && rv.residual.length) parts.push(`protection left in it: ${rv.residual.slice(0, 3).join(', ')}`);
     if (rv.naming && rv.naming.locals) parts.push(`${rv.naming.placeholders} of ${plural(rv.naming.locals, 'local name')} are placeholders`);
     parts.push(prog.behaviour ? `behaviour vs the input: ${prog.behaviour.verdict}` : 'behaviour not compared (that needs the sandbox, which is off unless you allow it)');
-    set('validate', v.outcome === 'validated' || v.outcome === 'syntax-valid-unverified' ? 'done' : v.outcome === 'partial' ? 'warn' : 'failed', `${v.label}: ${parts.join('; ')}.`);
+    set('validate', validationStageStatus(v), `${v.label}: ${parts.join('; ')}.`);
   }
 }
 

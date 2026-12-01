@@ -16,6 +16,9 @@ import { readZip } from '../helpers/zip-read.mjs';
 
 const root = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
 const corpus = path.join(root, 'tests/corpus');
+// Prompt XXXV: QS_E2E_SITE_ROOT serves the page from another directory, normally the staged production file set (tools/release/build.mjs ->
+// .release/site), so the suite runs against exactly what a deployment contains. Test inputs are still read from this repository.
+const siteRoot = process.env.QS_E2E_SITE_ROOT ? path.resolve(process.env.QS_E2E_SITE_ROOT) : root;
 
 async function loadPlaywright() {
   const candidates = [process.env.QS_PLAYWRIGHT, 'playwright', '/opt/node22/lib/node_modules/playwright/index.mjs'].filter(Boolean);
@@ -34,8 +37,8 @@ function serve() {
       req.pipe(up);
       return;
     }
-    let file = path.join(root, decodeURIComponent(u.pathname === '/' ? '/index.html' : u.pathname));
-    if (!file.startsWith(root) || !fs.existsSync(file) || fs.statSync(file).isDirectory()) { res.writeHead(404); res.end('not found'); return; }
+    let file = path.join(siteRoot, decodeURIComponent(u.pathname === '/' ? '/index.html' : u.pathname));
+    if (!file.startsWith(siteRoot) || !fs.existsSync(file) || fs.statSync(file).isDirectory()) { res.writeHead(404); res.end('not found'); return; }
     res.writeHead(200, { 'Content-Type': MIME[path.extname(file)] || 'application/octet-stream', 'Cache-Control': 'no-store' });
     fs.createReadStream(file).pipe(res);
   });
@@ -51,7 +54,7 @@ async function startPython() {
   const net = await import('node:net');
   const { spawn } = await import('node:child_process');
   const port = await new Promise((r) => { const s = net.createServer().listen(0, '127.0.0.1', () => { const p = s.address().port; s.close(() => r(p)); }); });
-  pyProc = spawn('python3', ['-I', path.join(root, 'api', 'reconstruct.py'), '--serve', String(port)], { stdio: 'ignore' });
+  pyProc = spawn('python3', ['-I', path.join(siteRoot, 'api', 'reconstruct.py'), '--serve', String(port)], { stdio: 'ignore' });
   for (let i = 0; i < 50; i++) {
     const ok = await new Promise((r) => { const q = http.get({ host: '127.0.0.1', port, path: '/api/reconstruct' }, (x) => { x.resume(); r(true); }); q.on('error', () => r(false)); });
     if (ok) { pyPort = port; return; }
@@ -1083,9 +1086,28 @@ test('the advisor can be switched off, and the page then recovers with the setti
 
 // ---- the Reconstruct tab (the reconstruction service runs locally behind the proxy above) --------------------------------------------------
 import { spawnSync } from 'node:child_process';
-const reconHost = spawnSync('python3', ['-V']).status === 0 && fs.existsSync(path.join(root, 'api/_engine/luraph/deobf/bin/luau'));
-const skipRecon = () => (reconHost ? false : 'python3 or the bundled engine is not available here');
-const fixtureDir = path.join(root, 'api/_engine/luraph/fixtures');
+const hasPython = spawnSync('python3', ['-V']).status === 0;
+const reconHost = hasPython && fs.existsSync(path.join(siteRoot, 'api/_engine/luraph/deobf/bin/luau'));
+const skipRecon = () => (reconHost ? false : 'python3 or the Luraph engine is not available here (the engine is not distributed: api/_engine/luraph/NOTICE.md)');
+const fixtureDir = path.join(siteRoot, 'api/_engine/luraph/fixtures');
+
+// Prompt XXXV: a release does not contain the Luraph engine (no licence grant). The page must say so, and why, instead of failing obscurely.
+test('Reconstruct: where the engine is not installed, the page says so and why, and nothing runs', { skip: (hasPython && !reconHost ? false : 'needs python3 and a site without the Luraph engine (run against .release/site)') || skip, timeout: 60_000 }, async () => {
+  const { page, ctx } = await newPage();
+  const check = await page.evaluate(async () => { const r = await fetch('api/reconstruct?check=1'); return { status: r.status, body: await r.json() }; });
+  assert.equal(check.status, 200);
+  assert.equal(check.body.installed, false);
+  assert.match(check.body.reason, /not installed/);
+  await page.fill('textarea.editor', 'print(1)');
+  await page.click('#tab-reconstruct');
+  await page.check('#recon-attest');
+  await page.click('#recon-run');
+  await page.waitForSelector('.recon-right .note.bad', { timeout: 20_000 });
+  const msg = await page.textContent('.recon-right .note.bad');
+  assert.match(msg, /not installed on this deployment/);
+  assert.match(msg, /without a licence grant/);
+  await ctx.close();
+});
 
 test('Reconstruct: upload a protected script and its original, watch the stages, read a lifted and verified reconstruction, export it', { skip: skipRecon() || skip, timeout: 120_000 }, async () => {
   const { page, ctx, problems } = await newPage();
@@ -1564,7 +1586,10 @@ test('v1.8 Deobfuscate: an opened file runs the fourteen stages and the reconstr
   await page.click('#deob-run');
   await deobDone(page);
   assert.equal(await page.locator('#stage-rail li').count(), 14);
-  assert.equal(await page.locator('#stage-rail li.done').count() >= 12, true);
+  assert.equal(await page.locator('#stage-rail li.done').count() >= 10, true);
+  // Prompt XXXV: a syntax-valid-but-unverified result does not read "done" at validation/delivery; those stages are "unverified"
+  assert.equal(await page.getAttribute('#stage-rail li[data-stage=validate]', 'class'), 'unverified');
+  assert.equal(await page.getAttribute('#stage-rail li[data-stage=deliver]', 'class'), 'unverified');
   assert.match(await page.textContent('#deob-result .verdict'), /Syntax-valid but behaviourally unverified/i);
   assert.match(await page.textContent('#deob-result h2'), /s07_roblox_style__constants\.deobf\.lua/);
   assert.match(await page.textContent('#deob-result .res-facts'), /Protection: Zartha/);
@@ -1620,7 +1645,7 @@ test('v1.8 Deobfuscate: a repository link retrieves the entry point and the file
   assert.match(await page.textContent('#deob-result .verdict'), /Payload unavailable/i);
   assert.equal(await page.locator('#deob-result .res-code').count(), 0, 'no code is shown in place of the payload');
   assert.match(await page.textContent('#deob-result .res-facts'), /Source: Missing or deleted/);
-  assert.equal(await page.getAttribute('#stage-rail li[data-stage=deliver]', 'class'), 'failed');
+  assert.equal(await page.getAttribute('#stage-rail li[data-stage=deliver]', 'class'), 'unavailable');   // Prompt XXXV: the program was never available, so delivery is "unavailable", not a failed reconstruction
   assert.deepEqual(problems, []);
   await ctx.close();
 });
@@ -1660,9 +1685,10 @@ test('XXIX Deobfuscate: MoonSec V3 is rebuilt by its server engine after the per
   // the eight facets are shown, each decided by its own evidence: no comparison ran here, so behaviour is not "verified"
   const facts = await page.textContent('#deob-result .res-facts');
   assert.match(facts, /Engine: moonsec-v3/);
-  assert.match(facts, /Stages: \d+ of 14 done/);
+  assert.match(facts, /Stages: \d+ done/);
+  assert.match(facts, /\(of 14\)/);
   assert.match(facts, /Functions: \d+ of \d+ reconstructed/);
-  assert.equal(await page.locator('#deob-result .res-facets .facet').count(), 8);
+  assert.equal(await page.locator('#deob-result .res-facets .facet').count(), 12);   // Prompt XXXV: the richer classification (unavailable, attempted, incomplete, unsupported added)
   assert.equal(await page.getAttribute('#deob-result .facet[data-facet=detected]', 'data-value'), 'true');
   assert.equal(await page.getAttribute('#deob-result .facet[data-facet=syntaxValid]', 'data-value'), 'true');
   assert.equal(await page.getAttribute('#deob-result .facet[data-facet=behavioural]', 'data-value'), 'null');

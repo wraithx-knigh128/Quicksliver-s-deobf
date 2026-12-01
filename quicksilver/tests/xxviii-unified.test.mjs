@@ -66,7 +66,8 @@ test('unified: a file is deobfuscated from its exact bytes; pasted source the sa
   assert.match(R.final.output, /local Players = game:GetService\("Players"\)/);
   assert.equal(R.verdict.outcome, 'syntax-valid-unverified');
   assert.equal(stage(R, 'retrieve').status, 'skipped');
-  assert.equal(stage(R, 'deliver').status, 'done');
+  // Prompt XXXV: a program delivered without a behaviour comparison is delivered and unverified, not "done"
+  assert.equal(stage(R, 'deliver').status, R.verdict.outcome === 'validated' ? 'done' : 'unverified');
   assert.equal(d.recovered.length, 1);
   assert.equal(d.recovered[0], ZARTHA, 'the engine received the file itself');
   const pasted = await deobfuscate({ text: ZARTHA }, deps());
@@ -173,7 +174,7 @@ test('unified: missing, deleted, private and unauthorised sources are each said 
     assert.equal(R.verdict.outcome, verdict, failure.outcome);
     assert.equal(R.final, null, `${failure.outcome}: nothing delivered`);
     assert.equal(stage(R, 'retrieve').status, 'failed');
-    assert.equal(stage(R, 'deliver').status, 'failed');
+    assert.equal(stage(R, 'deliver').status, 'unavailable', 'nothing could be delivered because the program was not available: not a failed reconstruction');
     if (failure.retryAfter) assert.equal(R.source.retryAfter, 120);
   }
 });

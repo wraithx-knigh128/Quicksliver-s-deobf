@@ -203,6 +203,11 @@ class handler(BaseHTTPRequestHandler):          # noqa: N801 - the name the Verc
         if cached and time.time() - cached["at"] < int(os.environ.get("QS_CHECK_CACHE_SECONDS", 300)):
             return self._send_json(200, {**cached["body"], "cached": True, "ageSeconds": round(time.time() - cached["at"])})
         caps = service.capabilities()
+        if not caps.get("engine", {}).get("installed"):
+            body = {"ok": True, "installed": False, "reason": service.NOT_INSTALLED, "capabilities": caps, "selfTest": {"ran": False},
+                    "mode": os.environ.get("QS_RECONSTRUCT_MODE", "open")}
+            _check_cache["v"] = {"at": time.time(), "body": body}
+            return self._send_json(200, {**body, "cached": False})
         fixture = ENGINE / "fixtures" / "001_vm_like_dispatch-ib1.lua"
         selftest = {"ran": False}
         if caps.get("luau", {}).get("ok") and fixture.exists():
@@ -213,7 +218,7 @@ class handler(BaseHTTPRequestHandler):          # noqa: N801 - the name the Verc
                         "kind": r.get("kind"), "seconds": round(time.time() - t, 1), "engine": (r.get("engine") or {}).get("used"),
                         "attempts": (r.get("engine") or {}).get("attempts"), "diagnostics": [d["code"] for d in r.get("diagnostics", [])],
                         "log": (r.get("log") or [])[-25:]}       # the engine's own progress lines for a bundled fixture: no user input in them
-        body = {"ok": True, "capabilities": caps, "selfTest": selftest, "mode": os.environ.get("QS_RECONSTRUCT_MODE", "open")}
+        body = {"ok": True, "installed": True, "capabilities": caps, "selfTest": selftest, "mode": os.environ.get("QS_RECONSTRUCT_MODE", "open")}
         _check_cache["v"] = {"at": time.time(), "body": body}
         self._send_json(200, {**body, "cached": False})
 
@@ -221,6 +226,8 @@ class handler(BaseHTTPRequestHandler):          # noqa: N801 - the name the Verc
     def do_POST(self):  # noqa: N802
         if not self._authorised():
             return
+        if not service.installed()["installed"]:          # checked before the body is read: nothing about the upload is needed to say this
+            return self._error(503, "engine_not_installed", service.NOT_INSTALLED)
         client = _client(self.headers, self.client_address)
         if _limited(client):
             return self._error(429, "rate_limited", "Too many requests from this client; try again in a minute.", {"Retry-After": "30"})

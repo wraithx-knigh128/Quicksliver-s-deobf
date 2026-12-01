@@ -47,7 +47,7 @@ test('credits, invites, libraries and a change of style are hints of other autho
   assert.ok(ids.includes('libraries'));
   assert.ok(ids.includes('patchwork'));
   assert.deepEqual(a.skid.libraries, ['Rayfield']);
-  assert.ok(a.skid.markers.some((m) => m.kind === 'invite' && /abcd1234/.test(m.text)));
+  assert.ok(a.skid.markers.some((m) => m.kind === 'invite' && /example-invite/.test(m.text)));
   assert.ok(a.skid.markers.some((m) => m.kind === 'credit'));
   assert.ok(a.skid.hint > 0.3);
   // none of it is about AI

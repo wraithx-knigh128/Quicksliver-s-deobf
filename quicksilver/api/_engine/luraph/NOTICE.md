@@ -3,13 +3,34 @@
 This directory holds the reconstruction engine that the QuickSilver *Reconstruct* tab runs. It was supplied by the project owner as an archive
 (`luraph-v15-v14.x-deobfuscator-main`, files dated 2026-10-02) and integrated at their request.
 
-## Licence: not established
+## Licence: no grant found — not distributed since Prompt XXXV
 
-**The archive contains no licence file, and its readme grants none.** The readme names "KryptIT / larpcorrupt" as the developer and a repository
-URL (`github.com/KryptIT/luraph-v15-v14.x-deobfuscator`); a header the engine used to write into its output named a different person ("ccjvwsod on Discord").
-Without a licence, the default is that all rights are reserved by the author. It is included here at the owner's direction, **unmodified in spirit but
-patched as listed below**, and **before this repository or a deployment of it is made public, the owner must confirm that they may redistribute this code**
-(and the two prebuilt `luau-ast`/`luau` binaries), or obtain permission from the author. Nothing in this repository relicenses it.
+**Status (Prompt XXXV, investigated 2026-12-01): permission to redistribute or operate this engine as part of QuickSilver is not established, so
+QuickSilver no longer distributes it.** The engine's files (`deobf/`, `notes/`, `fixtures/`) were removed from the repository's tree and are git-ignored
+and excluded from deployments (`.vercelignore`). This file, `service.py` (QuickSilver's own adapter) and `api/reconstruct.py` remain; without the
+engine the endpoint answers `503 engine_not_installed` with the reason, and `GET ?check=1` reports `installed: false`.
+
+What was checked (details in `docs/REPORT-XXXV.md` section 1):
+
+| Source | Finding |
+|---|---|
+| The supplied archive | no licence file; the readme grants nothing |
+| The upstream repository (`github.com/KryptIT/luraph-v15-v14.x-deobfuscator`, cloned read-only; 9 commits, 2026-09-26 to 2026-10-22) | no licence, copying or notice file at its head **or in any commit**; the readme credits "KryptIT / larpcorrupt", invites contributions and states a research disclaimer, none of which is a licence |
+| Source-file headers | no copyright or licence header in any Python file |
+| The two Luau binaries | built here from `luau-lang/luau` 0.739 (MIT); they were distributed only inside this directory |
+| Related MIT-licensed code (caomod2077's Luraph v14/v15 deobfuscators, 67–94% line similarity per file, REPORT-XXIX) | a licence for *that* code; it does not cover this engine's own changes, and that lineage reaches its results by emulating executor environments to get past Luraph's environment checks, which QuickSilver does not reproduce. Not a replacement. |
+
+A public repository is not permission. Without a licence, the author reserves all rights; GitHub's terms let other users view and fork through GitHub,
+not redistribute or run the code as part of a service.
+
+**What remains the owner's decision:** the engine's files are still in this repository's **history** (commits up to `338f5f6`), which is public.
+Removing them from history means rewriting published history, which only the owner can decide. Asking the author for a licence would settle everything.
+
+**Restoring it for the owner's own use** (where they have the right to): `sh tools/engines/restore-luraph.sh --i-have-permission` restores the three
+directories from local git history, git-ignored. Deploying it again needs a deliberate edit of `.vercelignore` and the release gate
+(`tools/release/gates.mjs`) fails while it is in the deploy set.
+
+The rest of this file is the audit made when it was integrated (Prompt VI), kept for the record.
 
 ## What was audited (and what was not)
 

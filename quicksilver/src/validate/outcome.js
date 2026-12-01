@@ -121,15 +121,23 @@ export function classifyOutcome(ev) {
 export const FACETS = {
   detected: 'Detected',
   retrieved: 'Retrieved',
+  unavailable: 'Payload unavailable',
+  attempted: 'Reconstruction attempted',
   partial: 'Partially reconstructed',
+  incomplete: 'Analysis incomplete',
+  unsupported: 'Unsupported protection',
   syntaxValid: 'Syntax-valid',
   structural: 'Structurally reconstructed',
   behavioural: 'Behaviourally verified',
   unverified: 'Unverified',
-  failed: 'Failed',
+  failed: 'Reconstruction failed',
 };
 
-const FAILED = new Set(['not-deobfuscated', 'payload-unavailable', 'authorization-unavailable', 'unsupported-format', 'invalid-input']);
+// Prompt XXXV: before, every class below "partial" was a "failure", so a file whose program is not in it, or a retrieval the service refused, read
+// "Failed" next to "Payload unavailable". A failure needs an attempt: `failed` is now true only when a reconstruction ran and did not produce a
+// usable program, and the cases where nothing could be attempted have their own facets (unavailable, retrieved, unsupported).
+const UNAVAILABLE = new Set(['payload-unavailable', 'authorization-unavailable']);
+const NOT_ATTEMPTED = { 'payload-unavailable': 'the program was not available, so no reconstruction was possible', 'authorization-unavailable': 'the credential the route needs is not available, so nothing was retrieved or reconstructed', 'unsupported-format': 'the content is in a form the pipeline does not read, so no reconstruction was attempted', 'invalid-input': 'the input is not a complete program, so no reconstruction was attempted' };
 
 /** @returns {Record<keyof FACETS, {value: boolean|null, why: string}>} */
 export function resultFacets(ev, outcome) {
@@ -141,9 +149,13 @@ export function resultFacets(ev, outcome) {
       : ev.obfuscated === false ? f(false, 'no protection was recognised') : f(null, 'not examined');
   const r = ev.retrieval;
   const retrieved = !r ? f(null, 'the program was in the input; nothing had to be retrieved') : r.status === 'ok' ? f(true, 'retrieved through an authorised route') : f(false, r.reason || `retrieval: ${r.status}`);
+  const rm = ev.remote;
+  const unavailable = UNAVAILABLE.has(outcome) ? f(true, (rm && rm.only && rm.why) || (r && r.reason) || OUTCOMES[outcome])
+    : outcome === 'invalid-input' && !r ? f(null, 'the input is not a complete program') : f(false, r ? 'the payload was obtained' : 'the program is in the input');
   const rec = ev.recovery;
+  const attempted = NOT_ATTEMPTED[outcome] && !rec ? f(false, NOT_ATTEMPTED[outcome]) : rec ? f(true, 'the reconstruction pipeline ran on the program') : f(false, 'no reconstruction ran');
   const hasOutput = !!rec && (rec.output != null || !!rec.hasOutput);
-  const syntaxValid = !hasOutput ? f(null, 'there is no output') : rec.parses === false ? f(false, 'the output does not parse') : f(true, 'the output parses');
+  const syntaxValid = !hasOutput ? f(null, 'there is no output') : rec.parses === false ? f(false, 'syntax validation failed: the output does not parse') : f(true, 'the output parses');
   const left = [];
   if (hasOutput && rec.parses !== false) {
     if ((rec.residual || []).length) left.push(`obfuscation still detected (${rec.residual.join(', ')})`);
@@ -155,6 +167,15 @@ export function resultFacets(ev, outcome) {
   const structuralOk = hasOutput && rec.parses !== false && !left.length;
   const structural = !hasOutput || rec.parses === false ? f(null, 'no output that parses') : structuralOk ? f(true, 'the output parses and nothing unresolved or protected is left in it') : f(false, left.join('; '));
   const partial = !hasOutput || rec.parses === false ? f(null, 'no output that parses') : structuralOk ? f(false, 'nothing is left unresolved') : f(true, left.join('; '));
+  // analysis incomplete: the run did not cover the whole program (parts unresolved or still protected, or parts the script downloads at run time)
+  const remoteParts = rm && rm.places && rm.places.length ? `${rm.places.length} part(s) are downloaded at run time and are not in this file` : null;
+  const incomplete = !rec ? f(null, 'no analysis of a program ran')
+    : !hasOutput || rec.parses === false ? f(true, 'the analysis produced no usable program')
+      : left.length || remoteParts ? f(true, [left.join('; '), remoteParts].filter(Boolean).join('; ')) : f(false, 'the whole program in the file was analysed and nothing is left unresolved');
+  // unsupported protection: what the input is protected or encoded with is recognised, but this pipeline does not read it
+  const unsupported = outcome === 'unsupported-format' ? f(true, (ev.input && ev.input.error) || OUTCOMES[outcome])
+    : outcome === 'not-deobfuscated' && ev.architecture ? f(true, `${ev.architecture}: recognised, but its program is not lifted by this pipeline`)
+      : structuralOk ? f(false, 'the protection was removed') : f(null, 'not established');
   const b = ev.behaviour;
   const covered = b && (b.coverage == null || b.coverage >= MIN_COVERAGE);
   const behavioural = !b ? f(null, 'no comparison was run')
@@ -162,8 +183,50 @@ export function resultFacets(ev, outcome) {
       : b.verdict === 'different' ? f(false, `behaved differently${b.note ? `: ${b.note}` : ''}`)
         : f(null, b.verdict === 'identical' ? `identical, but the run reached only ${Math.round((b.coverage || 0) * 100)}% of the lines` : 'the comparison could not settle it');
   const unverified = hasOutput ? (behavioural.value === null ? f(true, behavioural.why) : f(false, behavioural.value ? 'verified' : 'compared: it behaved differently')) : f(null, 'there is no output');
-  const failed = FAILED.has(outcome) ? f(true, OUTCOMES[outcome]) : f(false, OUTCOMES[outcome]);
-  return { detected, retrieved, partial, syntaxValid, structural, behavioural, unverified, failed };
+  // reconstruction failed: only after an attempt (Prompt XXXV)
+  const failed = NOT_ATTEMPTED[outcome] && !rec ? f(null, `not a failed reconstruction: ${NOT_ATTEMPTED[outcome]}`)
+    : outcome === 'not-deobfuscated' ? f(true, !hasOutput ? 'the pipeline produced no output' : rec.parses === false ? 'the output does not parse' : 'the protection is essentially all still present')
+      : f(false, OUTCOMES[outcome] || 'a program was produced');
+  return { detected, retrieved, unavailable, attempted, partial, incomplete, unsupported, syntaxValid, structural, behavioural, unverified, failed };
+}
+
+// ---- stage statuses (Prompt XXXV) --------------------------------------------------------------------------------------------------------
+// The status a stage shows must say what happened at that stage. "failed" means it ran and failed; it is never used for a stage that could not
+// run because the program was not available, or for a result that parses but whose behaviour nobody compared.
+
+export const STAGE_STATUS = {
+  done: 'The stage completed and its own check passed.',
+  warn: 'The stage completed with something left over; the detail says what.',
+  unverified: 'The stage completed, but the check that would confirm the result (a behaviour comparison) was not run or could not settle it.',
+  unavailable: 'The stage could not run: the program it needs is not available (not in the file, not retrievable, or not authorised).',
+  skipped: 'The stage did not apply or was not reached.',
+  failed: 'The stage ran and failed.',
+};
+
+/** Status of the validation stage for a classified result. */
+export function validationStageStatus(result) {
+  const o = result && result.outcome;
+  if (o === 'validated') return 'done';
+  if (o === 'syntax-valid-unverified') return 'unverified';
+  if (o === 'partial') return 'warn';
+  if (UNAVAILABLE.has(o)) return 'unavailable';
+  if (o === 'not-deobfuscated') {
+    const fc = result.facets || {};
+    if (fc.syntaxValid && fc.syntaxValid.value === false) return 'failed';      // syntax validation ran and failed
+    if (fc.syntaxValid && fc.syntaxValid.value === true) return 'warn';         // it parses, but nothing was recovered (said by the verdict)
+    return 'skipped';                                                            // there was no output to validate
+  }
+  return 'skipped';                                                              // unsupported format, invalid input: nothing to validate
+}
+
+/** Status of the delivery stage: whether a program was delivered, and what is known about it. */
+export function deliveryStageStatus(result, delivered) {
+  const o = result && result.outcome;
+  if (UNAVAILABLE.has(o)) return 'unavailable';
+  if (!delivered) return o === 'not-deobfuscated' ? 'failed' : 'skipped';
+  if (o === 'validated') return 'done';
+  if (o === 'syntax-valid-unverified') return 'unverified';
+  return 'warn';
 }
 
 function label(outcome, ev) {

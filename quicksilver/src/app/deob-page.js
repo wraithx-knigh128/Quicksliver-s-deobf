@@ -211,7 +211,7 @@ export function initDeobPage(ctx) {
       // (a family whose name already carries its version — "MoonSec V3" — is not followed by it again)
       fam ? ['Protection', `${fam.name}${fam.version && !String(fam.name).endsWith(String(fam.version)) ? ` ${fam.version}` : ''}`] : det ? ['Protection', 'none recognised'] : null,
       f && f.output != null ? ['Engine', eng ? `${eng.id}${eng.gate ? ` (${eng.gate})` : ''}` : 'QuickSilver'] : null,
-      ['Stages', `${R.stages.filter((s) => s.status === 'done').length} of ${R.stages.length} done${R.stages.some((s) => s.status === 'failed') ? `, ${R.stages.filter((s) => s.status === 'failed').length} failed` : ''}`],
+      ['Stages', stageCounts(R.stages)],
       undec ? ['Functions', `${undec.functions - undec.undecompiled} of ${undec.functions} reconstructed`] : null,
       f && f.output != null ? ['Output', `${f.output.split('\n').length.toLocaleString('en')} lines`] : null,
       R.chain.length > 1 ? ['Chain', `${R.chain.length} stages`] : null,
@@ -222,7 +222,7 @@ export function initDeobPage(ctx) {
       const x = fc[k] || { value: null, why: '' };
       // a facet that holds is shown plainly; one that does not is struck; one that does not apply is faint (Failed and Unverified read
       // the other way round: holding is the bad news)
-      const bad = k === 'failed' || k === 'unverified' || k === 'partial';
+      const bad = k === 'failed' || k === 'unverified' || k === 'partial' || k === 'unavailable' || k === 'incomplete' || k === 'unsupported';
       const cls = x.value === null ? 'na' : x.value === !bad ? 'yes' : 'no';
       return h(`span.facet.${cls}`, { title: x.why, 'data-facet': k, 'data-value': String(x.value) }, `${name}: `, h('b', x.value === null ? 'n/a' : x.value ? 'yes' : 'no'));
     })) : null;
@@ -264,7 +264,7 @@ export function initDeobPage(ctx) {
       v.reasons && v.reasons.length ? h('ul', v.reasons.map((x) => h('li', x))) : h('p', 'Nothing held it back.'),
       v.notes && v.notes.length ? h('ul', v.notes.map((x) => h('li', x))) : null,
     ], !GOOD.has(v.outcome)));
-    details.push(section('All fourteen stages', `${R.stages.filter((s) => s.status === 'done').length} done, ${R.stages.filter((s) => s.status === 'warn').length} with warnings, ${R.stages.filter((s) => s.status === 'failed').length} failed`, [
+    details.push(section('All fourteen stages', stageCounts(R.stages), [
       h('table.stage-table', h('tbody', R.stages.map((s) => h('tr', h('td', String(s.n)), h('td', h('b', s.label)), h(`td.st.${s.status}`, s.status), h('td', s.detail || ''))))),
     ]));
     if (R.chain.length > 1 || R.requests.length) {
@@ -321,4 +321,12 @@ export function initDeobPage(ctx) {
     openFile,
     findGitHubRefs,
   };
+}
+
+// Prompt XXXV: the counts name every status a stage can have, so "unavailable" (the program was not there to work on) and "unverified" (nobody
+// compared its behaviour) are never folded into "failed" or "done".
+const STAGE_WORDS = [['done', 'done'], ['unverified', 'unverified'], ['warn', 'with warnings'], ['unavailable', 'unavailable'], ['failed', 'failed'], ['skipped', 'skipped']];
+export function stageCounts(stages) {
+  const parts = STAGE_WORDS.map(([k, w]) => [stages.filter((s) => s.status === k).length, w]).filter(([n, w]) => n > 0 || w === 'done');
+  return `${parts.map(([n, w]) => `${n} ${w}`).join(', ')} (of ${stages.length})`;
 }

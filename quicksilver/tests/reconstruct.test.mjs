@@ -24,6 +24,8 @@ const fx = (n) => path.join(engineDir, 'fixtures', n);
 const registry = JSON.parse(fs.readFileSync(path.join(root, 'data/research/luraph-compat.json'), 'utf8'));
 const hasPython = spawnSync('python3', ['-V']).status === 0 && fs.existsSync(path.join(engineDir, 'deobf/bin/luau')) && fs.existsSync(path.join(engineDir, 'deobf/bin/luau-ast'));
 const skipPy = hasPython ? false : 'python3 or the vendored engine binaries are not available here';
+const hasEngineTree = fs.existsSync(path.join(engineDir, 'deobf', 'deob.py'));   // the engine itself is git-ignored and not distributed (Prompt XXXV); present only when an owner restored it
+const skipEngineTree = hasEngineTree ? false : 'the Luraph engine is not installed (not distributed: api/_engine/luraph/NOTICE.md). Restore it with tools/engines/restore-luraph.sh to run the engine-tree audit.';
 
 const runService = (file, engine = 'auto', extra = []) => {
   const r = spawnSync('python3', ['-I', path.join(engineDir, 'service.py'), file, engine, ...extra], { encoding: 'utf8', maxBuffer: 64 << 20, timeout: 240_000 });
@@ -305,7 +307,7 @@ test('api: it can be switched off or put behind a token, and it rate limits', { 
   rl.child.kill();
 });
 
-test('engine tree: nothing in the vendored engine can fetch a runtime or open a server, and no output text advertises anything', () => {
+test('engine tree: nothing in the vendored engine can fetch a runtime or open a server, and no output text advertises anything', { skip: skipEngineTree }, () => {
   const walk = (d) => fs.readdirSync(d, { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? (['fixtures', 'bin'].includes(e.name) ? [] : walk(path.join(d, e.name))) : [path.join(d, e.name)]));
   const files = walk(engineDir).filter((f) => /\.(py|luau)$/.test(f));
   assert.ok(files.length > 40);
@@ -314,7 +316,7 @@ test('engine tree: nothing in the vendored engine can fetch a runtime or open a 
     assert.doesNotMatch(s, /urllib\.request|urlretrieve|requests\.get|socket\.socket|ThreadingHTTPServer/, `${path.relative(root, f)} must not reach the network`);
     assert.doesNotMatch(s, /oxyenv|dsc\.gg|ccjvwsod|gpt 5\.6|let me ask sol/i, `${path.relative(root, f)}`);
   }
-  assert.match(fs.readFileSync(path.join(engineDir, 'NOTICE.md'), 'utf8'), /Licence: not established/);
+  assert.match(fs.readFileSync(path.join(engineDir, 'NOTICE.md'), 'utf8'), /no grant found|not established/);
 });
 
 // ---- regressions found in the Phase VII audit -----------------------------------------------------------------------------------------------

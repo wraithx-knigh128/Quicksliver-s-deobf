@@ -6,3 +6,7 @@
 *.log
 /local
 /data/research/experiments.jsonl
+/api/_engine/luraph/deobf
+/api/_engine/luraph/notes
+/api/_engine/luraph/fixtures
+/.release

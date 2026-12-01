@@ -27,7 +27,18 @@ import time
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
-DEOBF = HERE / "deobf"
+# The engine (deobf/) is third-party code with no licence grant (NOTICE.md, docs/REPORT-XXXV.md section 1). It is NOT in the repository or in a
+# deployment: the owner installs it locally (tools/engines/restore-luraph.sh) where they have the right to. QS_LURAPH_ENGINE_DIR points elsewhere.
+DEOBF = Path(os.environ.get("QS_LURAPH_ENGINE_DIR") or (HERE / "deobf"))
+ENGINE_FILES = ("deob.py", "cli.py", "bin/luau", "bin/luau-ast")
+NOT_INSTALLED = ("The Luraph / IronBrew 1 reconstruction engine is not installed on this deployment. It is third-party code without a licence "
+                 "grant, so QuickSilver does not distribute it; detection and every other engine are unaffected (api/_engine/luraph/NOTICE.md).")
+
+
+def installed() -> dict:
+    """Whether the engine's files are present. Nothing is run."""
+    missing = [p for p in ENGINE_FILES if not (DEOBF / p).exists()]
+    return {"installed": not missing, "missing": missing}
 MAX_INPUT_BYTES = int(os.environ.get("QS_RECONSTRUCT_MAX_BYTES", 3 * 1024 * 1024))
 MAX_TIMEOUT_S = int(os.environ.get("QS_RECONSTRUCT_MAX_SECONDS", 240))
 DEFAULT_TIMEOUT_S = 90
@@ -119,6 +130,11 @@ def capabilities() -> dict:
     """What this host can do, measured now (the page and the self-test read this)."""
     info = {"python": sys.version.split()[0], "engines": {k: v["label"] for k, v in ENGINES.items()}, "limits": {
         "maxInputBytes": MAX_INPUT_BYTES, "maxSeconds": MAX_TIMEOUT_S, "defaultSeconds": DEFAULT_TIMEOUT_S, "memoryMB": ENGINE_MEM_MB}}
+    info["engine"] = installed()
+    if not info["engine"]["installed"]:
+        info["luau"] = {"ok": False, "error": "not installed", "reason": NOT_INSTALLED}
+        info["isolation"] = {"networkNamespace": "unshare" in isolation_prefix(10), "limits": "setrlimit (address space, cpu, file size)"}
+        return info
     try:
         d = bin_dir()
         luau = Path(d) / "luau"

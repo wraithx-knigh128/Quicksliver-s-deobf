@@ -34,7 +34,7 @@ test('facets: an identical run over too little of the program does not verify it
 test('facets: functions left undecompiled make a result partial, not structural, whatever the behaviour', () => {
   const r = classifyOutcome({ input: lua, obfuscated: true, detected: { family: 'moonsec_v3', name: 'MoonSec V3', confidence: 0.97 }, recovery: { output: 'x()', parses: true, residual: [], unresolved: 2, level: 'medium' }, behaviour: { verdict: 'identical', against: 'input', coverage: 0.9 } });
   assert.equal(r.outcome, 'partial');
-  assert.deepEqual(value(r), { detected: true, retrieved: null, partial: true, syntaxValid: true, structural: false, behavioural: true, unverified: false, failed: false });
+  assert.deepEqual(value(r), { detected: true, retrieved: null, unavailable: false, attempted: true, partial: true, incomplete: true, unsupported: null, syntaxValid: true, structural: false, behavioural: true, unverified: false, failed: false });
   assert.match(r.facets.detected.why, /MoonSec V3/);
 });
 
@@ -45,10 +45,11 @@ test('facets: a different run is a finding, not "unverified"', () => {
 });
 
 test('facets: failures, retrieval and missing output', () => {
+  // Prompt XXXV: nothing was attempted for an empty input or a payload that could not be obtained, so neither is a failed reconstruction
   const bad = classifyOutcome({ input: { kind: 'empty' } });
-  assert.deepEqual([bad.facets.failed.value, bad.facets.syntaxValid.value, bad.facets.structural.value], [true, null, null]);
+  assert.deepEqual([bad.facets.failed.value, bad.facets.attempted.value, bad.facets.syntaxValid.value, bad.facets.structural.value], [null, false, null, null]);
   const nf = classifyOutcome({ retrieval: { status: 'not-found', reason: 'HTTP 404' } });
-  assert.deepEqual([nf.facets.failed.value, nf.facets.retrieved.value], [true, false]);
+  assert.deepEqual([nf.facets.failed.value, nf.facets.retrieved.value, nf.facets.unavailable.value, nf.facets.attempted.value], [null, false, true, false]);
   const ok = classifyOutcome({ retrieval: { status: 'ok' }, input: lua, obfuscated: false, recovery: { output: 'print(1)', parses: true } });
   assert.equal(ok.facets.retrieved.value, true);
   const noparse = classifyOutcome({ input: lua, obfuscated: true, recovery: { output: 'x(', parses: false } });

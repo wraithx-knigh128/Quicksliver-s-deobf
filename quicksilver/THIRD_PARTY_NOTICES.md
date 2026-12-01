@@ -410,9 +410,12 @@ No obfuscator other than Prometheus, Hercules, IronBrew 2, Zenfus, AzureVM, the 
 (second research pass) were cloned and read only; one of them was started once and ended with an error before writing output. None of their code or output is included.
 
 
-## Reconstruction engine (api/_engine/luraph)
+## Reconstruction engine (api/_engine/luraph) — not distributed
 
-Supplied by the project owner as the archive `luraph-v15-v14.x-deobfuscator-main` (readme credits "KryptIT / larpcorrupt"; an earlier output header named another person). **No licence file or grant was found**: it is included at the owner's direction and must not be redistributed until its licence status is confirmed. Modifications are listed in `api/_engine/luraph/NOTICE.md`. `luau` and `luau-ast` in `deobf/bin` are builds of Luau 0.739 (MIT, Roblox Corporation and Luau contributors, https://github.com/luau-lang/luau) made for this project.
+Supplied by the project owner as the archive `luraph-v15-v14.x-deobfuscator-main` (readme credits "KryptIT / larpcorrupt"). **No licence file or grant was
+found, in the archive or in any commit of the upstream repository** (`docs/REPORT-XXXV.md` section 1). Since Prompt XXXV the engine is **not part of
+QuickSilver's tree or deployments**: only QuickSilver's own adapter (`service.py`), the endpoint (`api/reconstruct.py`) and `NOTICE.md` remain, and the
+endpoint reports the engine as not installed. Earlier commits of this repository still contain it; see `api/_engine/luraph/NOTICE.md`.
 
 ## Server engines (Prompt XXIX): api/_engine/moonsec, api/_engine/prometheus
 

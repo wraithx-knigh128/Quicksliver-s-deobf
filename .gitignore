@@ -16,3 +16,12 @@ quicksilver/.runtime/
 
 # fetched third-party text (re-fetchable; records keep its hash)
 quicksilver/data/research/cache/
+
+# The Luraph / IronBrew 1 reconstruction engine: third-party code without a licence grant (quicksilver/api/_engine/luraph/NOTICE.md).
+# Not distributed since Prompt XXXV; the owner restores it locally with quicksilver/tools/engines/restore-luraph.sh.
+quicksilver/api/_engine/luraph/deobf/
+quicksilver/api/_engine/luraph/notes/
+quicksilver/api/_engine/luraph/fixtures/
+
+# release staging and logs (tools/release)
+quicksilver/.release/

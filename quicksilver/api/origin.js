@@ -21,13 +21,16 @@ const WINDOW_MS = 60 * 60 * 1000;
 const MAX_PER_WINDOW = 12;
 
 /** Best-effort per-instance rate limit (serverless instances do not share memory, so this only slows down a single hot instance). */
-function makeLimiter() {
+function makeLimiter(maxClients = 5000) {
   const hits = new Map();           // ip -> [timestamps]
   return (ip, now) => {
     const list = (hits.get(ip) || []).filter((t) => now - t < WINDOW_MS);
     if (list.length >= MAX_PER_WINDOW) { hits.set(ip, list); return true; }
     list.push(now);
+    hits.delete(ip);
     hits.set(ip, list);
+    // Prompt XXXV: the table used to grow with every new address for the life of the instance; the oldest clients are dropped past the bound
+    if (hits.size > maxClients) for (const k of [...hits.keys()].slice(0, hits.size - maxClients)) hits.delete(k);
     return false;
   };
 }

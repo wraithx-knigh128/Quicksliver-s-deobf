@@ -1,0 +1,97 @@
+{
+  "schema": 1,
+  "topic": "anti-tamper",
+  "about": "Reusable knowledge about anti-tamper and integrity mechanisms QuickSilver can analyse. Each mechanism and fingerprint records what it does, the static evidence that identifies it, how it affects reconstruction, and whether removing it is sound. Built from reading the obfuscators' own source (open-source) and the authorised Junkie samples. Enforced by tests/xxxv-antitamper.test.mjs. Statuses: understood (implementation read at the source), documented (vendor doc or readme), inferred (from output only), unknown.",
+  "generatedBy": "Prompt XXXV",
+  "mechanisms": [
+    { "id": "debug-probe", "what": "Reads the debug library (sethook, getinfo, getupvalue, traceback) to catch hooks, beautifiers and missing-line single-stepping.", "evidence": "calls to debug.* in a block that reacts to the result", "reconstruction": "Separable when it reads only the debug library and its own locals; inert in Luau/Roblox where debug is limited, so a behaviour comparison there says nothing about it." },
+    { "id": "layout-probe", "what": "Compares line numbers pulled from error messages or tracebacks (\":(%d*):\"), so the check holds only while the code keeps the tool's original layout.", "evidence": "a string literal matching :(%d*): used with error()/traceback and compared across calls", "reconstruction": "Reformatting breaks it. Remove it only when it is separable; otherwise the reconstruction's own line breaks make it take the failure path." },
+    { "id": "hook-probe", "what": "Checks that standard functions are the originals: what==\"C\", no upvalues, not string.dump-able.", "evidence": "debug.getinfo(f).what, debug.getupvalue(f,1), pcall(string.dump,f)", "reconstruction": "Separable; fails under instrumentation, so dynamic analysis that hooks functions changes its result." },
+    { "id": "identity-probe", "what": "Compares a standard function with a copy saved earlier (type ~= saved_type, f ~= saved_f).", "evidence": "a standard name compared with a local that holds its earlier value", "reconstruction": "Separable; fails when a function is replaced after the script starts." },
+    { "id": "known-answer-probe", "what": "Calls standard functions on fixed inputs and checks the answers (string.byte(\"AZ\",1) ~= 65).", "evidence": "a string/math/table call on literals compared with a literal result", "reconstruction": "Separable; fails in an incomplete interpreter, so behaviour there is the emulator's, not the script's." },
+    { "id": "metatable-probe", "what": "Checks the metatables of standard tables for replaced metamethods.", "evidence": "getmetatable(string/table/math), rawget(mt, \"__index\")", "reconstruction": "Weak on its own (interpreters do this); counts only with a reaction or another probe." },
+    { "id": "environment-probe", "what": "Looks for executor or host globals (getgenv, syn, hookfunction, identifyexecutor) to decide what to do.", "evidence": "reads of executor globals", "reconstruction": "Behaviour depends on the host/executor; a reconstruction cannot be verified for hosts the comparison did not run on." },
+    { "id": "pcall-integrity", "what": "Checks that pcall and error round-trip values exactly (and that pcall itself is intact).", "evidence": "pcall(function() flag=true end), pcall over an error whose message is compared", "reconstruction": "Separable; fails where pcall/error are wrapped." },
+    { "id": "argument-trap", "what": "Passes an object whose __tostring raises, to catch a hook that stringifies arguments.", "evidence": "setmetatable({}, {__tostring = <raiser>}) passed to a function", "reconstruction": "Separable; raises inside any hook that turns its arguments into strings." },
+    { "id": "sanity-loop", "what": "An opaque loop of constant checks whose failure branches end in a trap; with the script untouched the trap is never reached.", "evidence": "for i=0,N do if i==k then <assign/validate literal> ... while true do end", "reconstruction": "Statically evaluable (src/antitamper/analyze.js evaluateSanityLoop): the taken branches are fixed, the traps unreachable. The whole loop is control flow, not program logic." },
+    { "id": "key-gate", "what": "Reads a licence key (getgenv().SCRIPT_KEY or a SCRIPT_KEY global) and branches on it. The key is validated by a SERVER; the in-script gate is a client of that check.", "evidence": "a read of SCRIPT_KEY used in a branch that leads to a network request or an interrupt", "reconstruction": "Not removable to recover the program: there is nothing in the file to defeat. The program is obtained only with a valid key and the server's authorisation, which QuickSilver does not do." },
+    { "id": "remote-delivery", "what": "Fetches the program it runs from a server at run time and loadstrings it; the program is not in the file.", "evidence": "an HTTP request built from executor globals, then loadstring/load of the response body", "reconstruction": "Static reconstruction recovers the loader, never the program it fetches. The honest result is payload-unavailable." }
+  ],
+  "fingerprints": [
+    {
+      "id": "junkie-loader",
+      "status": "understood",
+      "family": "junkie",
+      "title": "Junkie published-script loader stub",
+      "what": "The fixed do...end block Junkie appends after a creator's UI Source. It is minified, lightly string-split PLAIN-TEXT Lua (not a VM, not encoded): it pretty-prints to ~129 lines, identical across builds except the one per-build delivery URL. It reads getgenv().SCRIPT_KEY, builds an executor request function from syn.request / request / http_request / http.request, POSTs the key to https://api.jnkie.com/api/v1/luascripts/delivery/<token>?v=2&errors=text, handles LDR-DENIED[:REASON] denial codes, follows a https:// body or a 302/303 Location, and runs the delivered body with loadstring. On denial it warns, Kicks the LocalPlayer and shows the CoreGui RobloxPromptGui error prompt titled \"JNKIE\".",
+      "mechanisms": ["key-gate", "remote-delivery", "environment-probe"],
+      "interrupts": ["kick"],
+      "marker": "do (\"JNKIE Loader - Unauthorized tampering or debugging of protected scripts ...\"):sub(1,1) -- a no-op deterrent string, not a runtime check",
+      "evidence": "the ANTITAMPER_RE warning string, a getgenv().SCRIPT_KEY read, the api.jnkie.com/.../delivery/<token> URL, the syn.request/request/http_request/http.request chain, loadstring of the response body, and :Kick on the Players.LocalPlayer",
+      "affectsReconstruction": "The creator's Original Code is the server's response to the key; it is not in the file. Pretty-printing recovers the loader in full (QuickSilver does this statically), but no static tool can produce the Original Code from the file. The only genuinely anti-tamper elements are the warning string (a deterrent) and the environment probe; the real protection is that the program is withheld behind a server-side key check.",
+      "reconstructionRule": "Classify as payload-unavailable: loader recovered, program not in the file. Never remove the gate and call the loader 'reconstructed' — there is no program behind it to reveal. Do not send the key, make the delivery request, or act as the loader's client.",
+      "separable": true,
+      "knownFailures": [
+        "Treating the stub as the user's obfuscated program and rewriting it (fixed in Prompt XXXIV: the stub is held out and restored byte-identical).",
+        "Reporting 'partially reconstructed' because of the stub's own locals (fixed: programInFile:false decides the verdict)."
+      ],
+      "sources": [
+        { "what": "the two authorised Junkie samples (SakuraUI, Arqel), pretty-printed with QuickSilver's own parser/printer", "where": "tests/corpus/user-local/junkie/ (git-ignored)" },
+        { "what": "Junkie SDK and loader docs", "where": "docs.jnkie.com (Content-Signal: ai-input=yes)" }
+      ],
+      "test": "tests/xxxv-antitamper.test.mjs",
+      "fixture": "tests/corpus/antitamper/junkie-loader-synthetic.lua"
+    },
+    {
+      "id": "prometheus-antitamper",
+      "status": "understood",
+      "family": "prometheus",
+      "title": "Prometheus AntiTamper step",
+      "what": "A do...end block prepended to the chunk: a primary string check, a sanity loop of random boolean passes, an optional debug.sethook / traceback line-number probe, a pcall round-trip battery, and an argument trap. Fails by hanging (while true do end) or raising \"Tamper Detected!\".",
+      "mechanisms": ["sanity-loop", "pcall-integrity", "layout-probe", "debug-probe", "argument-trap"],
+      "interrupts": ["endless-loop", "error"],
+      "evidence": "the \"Tamper Detected!\" marker, :(%d*): line probes, pcall(function() valid=true end)",
+      "affectsReconstruction": "Self-contained and separable: with the script untouched every check passes and it changes no program state. QuickSilver removes it (src/recover/prometheus.js removeAntiTamper) and the sanity loop's traps are proven unreachable by static evaluation.",
+      "reconstructionRule": "Remove only when free-name analysis shows it reads no program state and sets nothing the program reads.",
+      "separable": true,
+      "knownFailures": ["Under Vmify the block is compiled with the program; removed then by removeGuardFlag/removeGuardPrefix once strings are readable."],
+      "sources": [{ "what": "the obfuscator's own source", "where": "github.com/prometheus-lua/Prometheus src/prometheus/steps/AntiTamper.lua (PROMETHEUS LICENSE, read only)" }],
+      "test": "tests/xxxv-antitamper.test.mjs"
+    },
+    {
+      "id": "hercules-antitamper",
+      "status": "understood",
+      "family": "hercules",
+      "title": "Hercules anti-tamper check",
+      "what": "A do...end block that captures native-function references and standard-table metamethod types at load, then a check() that raises \"Tamper Detected! Reason: ...\" when a critical function was removed, changed type, or a metamethod was tampered, or the debug library is incomplete.",
+      "mechanisms": ["hook-probe", "debug-probe", "identity-probe", "metatable-probe"],
+      "interrupts": ["error"],
+      "evidence": "the _BFR/_MFR reference tables (or renamed copies), \"Tamper Detected! Reason:\" messages, type(ref)~=\"function\" checks",
+      "affectsReconstruction": "Self-contained and separable. QuickSilver removes it (src/recover/hercules.js removeHerculesAntiTamper, and removeHerculesAntiTamperFunction after a compiler has taken the block apart).",
+      "reconstructionRule": "Remove only when it reads only standard globals and its own locals.",
+      "separable": true,
+      "knownFailures": ["Renamed aliases of error/type/pairs: handled by resolving local aliases (src/antitamper/analyze.js)."],
+      "sources": [{ "what": "the obfuscator's own source", "where": "github.com/zeusssz/hercules-obfuscator src/modules/antitamper.lua (Apache-2.0, read only)" }],
+      "test": "tests/xxxv-antitamper.test.mjs"
+    },
+    {
+      "id": "azurevm-integrity",
+      "status": "understood",
+      "family": "azurevm",
+      "title": "AzureVM runtime integrity digest",
+      "what": "A VM preamble that checks standard functions by identity and known answers (string.byte(\"AZ\",1)~=65, a canary metatable), plus planted Luraph decoy strings and markers. Fails by raising \"AzureVM payload/runtime integrity check failed\".",
+      "mechanisms": ["known-answer-probe", "identity-probe", "type-probe", "metatable-probe"],
+      "interrupts": ["error"],
+      "evidence": "the \"AzureVM ... integrity check failed\" markers; a table of decoy strings (Luraph macro names, lura.ph URLs) that are never raised",
+      "affectsReconstruction": "The integrity preamble is separable; the program is inside the AzureVM VM and is lifted separately. The decoy strings must not be read as evidence of Luraph: they are planted (analyze.js reports them under `decoys`).",
+      "reconstructionRule": "Analyse the integrity preamble; do not treat planted Luraph markers as a detection. The program comes from lifting the VM, not from the preamble.",
+      "separable": true,
+      "knownFailures": ["Taking the planted Luraph names/URLs for a real Luraph build (guarded by decoy detection)."],
+      "sources": [{ "what": "the obfuscator's own source", "where": "github.com/LionHub-Pino/AzureVM src/prometheus/azure_vm/{encoder,generator,runtime}.lua (MIT, read only)" }],
+      "test": "tests/xxxv-antitamper.test.mjs"
+    }
+  ],
+  "openQuestions": [
+    { "q": "Does Junkie's delivery endpoint ever return bytecode rather than Lua source for loadstring?", "evidence": "the stub loadstrings the body as a string; only a response to a valid key (which we do not have) would show it. Not pursued: that needs a key and the server's authorisation." }
+  ]
+}

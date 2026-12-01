@@ -21,11 +21,30 @@ const json = (res, status, body) => {
   res.end(JSON.stringify(body));
 };
 
-export function createHandler({ fetchImpl = fetch, env = process.env } = {}) {
+// Prompt XXXV: this was the one endpoint that fetches from other sites without a rate limit, so any script could use it as an unmetered proxy to
+// the allowed hosts (4 MB per request). Best-effort and per instance (serverless instances share no memory), like the other endpoints; the
+// table of clients is bounded so many addresses cannot grow it without limit.
+function makeLimiter(perMinute, maxClients = 5000) {
+  const hits = new Map();
+  return (client, t) => {
+    const list = (hits.get(client) || []).filter((x) => t - x < 60_000);
+    if (list.length >= perMinute) { hits.set(client, list); return true; }
+    list.push(t);
+    hits.delete(client);
+    hits.set(client, list);
+    if (hits.size > maxClients) for (const k of [...hits.keys()].slice(0, hits.size - maxClients)) hits.delete(k);
+    return false;
+  };
+}
+
+export function createHandler({ fetchImpl = fetch, env = process.env, now = () => Date.now() } = {}) {
+  const limited = makeLimiter(Math.max(1, Number(env.QS_FETCH_RPM) || 30));
   return async function handler(req, res) {
     if (req.method && req.method !== 'GET') { json(res, 405, { error: 'GET only' }); return; }
     const site = req.headers && req.headers['sec-fetch-site'];
     if (site && !['same-origin', 'none'].includes(site)) { json(res, 403, { error: 'This endpoint is for the QuickSilver page only.' }); return; }
+    const client = String((req.headers && (req.headers['x-forwarded-for'] || req.headers['x-real-ip'] || '')).split(',')[0].trim() || (req.socket && req.socket.remoteAddress) || 'unknown').slice(0, 64);
+    if (limited(client, now())) { res.setHeader('Retry-After', '30'); json(res, 429, { error: 'Too many fetches from this address; try again in a minute.' }); return; }
     try {
       const raw = (req.query && req.query.url) || new URL(req.url, 'http://x').searchParams.get('url') || '';
       if (raw.length > 2000) throw new FetchRefused('That link is too long.');
