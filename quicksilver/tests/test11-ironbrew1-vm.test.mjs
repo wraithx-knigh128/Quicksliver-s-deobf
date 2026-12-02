@@ -11,6 +11,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { liftPrototype } from '../src/recover/ironbrew1-vm.js';
+import { reconstructReadable } from '../src/recover/ironbrew1-readable.js';
 
 // Build columns (1-indexed; index 0 unused) from a list of {op, b, c, z, g} instruction operand rows.
 function columns(rows) {
@@ -35,6 +36,8 @@ const LEAVES = [
   { lo: 14, hi: 14, text: 'do return end' }, // RETURN
   { lo: 15, hi: 15, text: 'ys[yg[yx]] = wz[xj[xz[yx]]]' }, // GETGLOBAL
   { lo: 16, hi: 16, text: 'local eaj, eak = yg[yx], yb[yx] local eal = xi(eak, yx, yw) ys[eaj] = eal(nil, wz, nil, ys, xb)' }, // CLOSURE
+  { lo: 20, hi: 20, text: 'ys[yg[yx]] = ys[yb[yx]][ys[yc[yx]]]' }, // GETTABLE
+  { lo: 21, hi: 21, text: 'ys[yg[yx]] = ys[yb[yx]](ys[yc[yx]])' }, // CALL (1 arg)
 ];
 const leafFor = (op) => LEAVES.find((L) => op >= L.lo && op <= L.hi) || null;
 
@@ -91,6 +94,24 @@ test('ironbrew1 lifter: an unresolved opcode is reported, never silently dropped
   assert.equal(stats.unresolved, 1);
   assert.match(source, /opcode 99: handler not resolved/, 'the gap is annotated in the output');
 });
+
+test('ironbrew1 readable layer: registers, constants and a method call become developer-style Lua', () => {
+  // r1 = game (GETGLOBAL); r2 = "Destroy" (LOADK); r3 = r1[r2] (GETTABLE); r4 = r3(r1) (CALL) -> game:Destroy()
+  const rows = [
+    { op: 15, g: 1, z: 1 }, // r1 = env[K[1]]  (K[1] = "game")
+    { op: 10, c: 2, z: 2 }, // r2 = K[2]        (K[2] = "Destroy")
+    { op: 20, g: 3, b: 1, c: 2 }, // r3 = r1[r2]
+    { op: 21, g: 4, b: 3, c: 1 }, // r4 = r3(r1)
+    { op: 14 },
+  ];
+  const constants = { $h: { 1: 'game', 2: 'Destroy' } };
+  const { body, stats } = liftPrototype({ cols: columns(rows), leafFor, meta: { params: 0, vararg: 0, nregs: 5 }, index: 0, constants, readable: true });
+  const src = reconstructReadable(body, meta_(5), stats, 0);
+  assert.match(src, /game:Destroy\(\)/, 'global + field + self-call fold to a method call on the resolved global');
+  assert.doesNotMatch(src, /\breg\[/, 'no raw register-array access remains');
+  assert.doesNotMatch(src, /\bK\[|\benv\[|\bxj\[|\bwz\[/, 'constant-pool and environment reads are resolved');
+});
+function meta_(nregs) { return { params: 0, vararg: 0, nregs }; }
 
 // Guarded end-to-end check on the real authorised sample, when the decoded columns/leaves are present on disk.
 const DATA = process.env.IB1_T11_DATA;

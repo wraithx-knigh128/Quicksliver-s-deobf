@@ -67,6 +67,23 @@ arithmetic over a literal constant table, often as an N-variable tuple. The gene
 It interprets handler semantics only; it never runs the protected program. CLOSURE sites are emitted as explicit placeholders naming the child-prototype
 index — never fabricated.
 
+### 2.4 Readable reconstruction — `src/recover/ironbrew1-readable.js` (+ `readable` mode in the lifter)
+
+The lifted prototype above is still at the register-machine level (`reg[k]`, constant-pool reads, one statement per VM instruction). A second layer turns
+it into developer-style Lua. In the lifter's `readable` mode it resolves constant-pool reads to literals and global names (from the VM's own pool), folds
+`t["Field"]` to `t.Field`, drops interpreter bookkeeping (`xx`/upvalue-reference writes), constant-folds literal arithmetic, and runs a **sound
+copy-propagation + dead-store elimination over the register CFG** (register liveness via backward dataflow; a value is inlined only when it is written once
+and read once in a straight-line region, order is preserved, and it does not escape the block — literals/globals may be duplicated freely). A convergent join
+the structurer could not express is resolved by **tail-duplication** (`structureBlocks`), so the control flow lands as `if`/`else` rather than labelled gotos.
+The readable layer then folds `obj.m(obj, …)` to `obj:m(…)` and renames the surviving registers to locals.
+
+On the Test 11 chunk-1 main prototype this collapses ~2900 register-level lines to ~1150 lines of structured Lua, and the real program becomes visible —
+e.g. `Instance.new("RotationCurve")`, `RotationCurveKey.new(1, CFrame.Angles(0, 0, 72 * math.pi / 180), Enum.KeyInterpolationMode.Linear)`, reads of
+`.RightVector` / `.X` / `.Y`, `Instance.new("FloatCurve")` with `FloatCurveKey.new(0, 3, Enum.KeyInterpolationMode.Cubic)`, and a rolling fingerprint over
+those values. **Every identifier comes from the constant pool the VM loads; nothing is invented.** Where a construct's semantics could not be safely reduced
+— the VM's vararg/multi-return call machinery (`zh`/`bm`/`yu`/`yv`) and one superinstruction that reads the next instruction's operands — the original form is
+**preserved and labelled in a header legend**, never guessed. This layer is what a reader wants; §2.3's output is the intermediate it is built from.
+
 ---
 
 ## 3. What is **not** recoverable from this sample, and exactly why
@@ -126,6 +143,7 @@ Tests:
 | Outer wrapper removed, control flow unflattened | ✅ (statecff) |
 | VM model recovered (decoder, serializer, dispatcher, handlers) | ✅ |
 | Register VM lifted to structured Lua (main prototype) | ✅ (3051/3055; structured) |
+| Readable reconstruction (registers→locals, constants/globals resolved, if/else, methods, Roblox identifiers) | ✅ (main prototype; ~1150 lines; real `Instance.new`/`CFrame.Angles`/`Enum`/curve logic visible, nothing invented) |
 | User-program child functions reconstructed | ❌ — lazily decrypted; needs the VM driven (dynamic/dumper), outside the static boundary |
 | Whole-program behavioural verification | ❌ — would require running the protected program |
 

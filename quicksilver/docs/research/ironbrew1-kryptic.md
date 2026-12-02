@@ -68,6 +68,13 @@ This matches the register-VM lineage (IronBrew/Lua-5.1-style opcodes), not a sta
    chunk-1 main prototype it lifts **3051 of 3055** instructions and the control-flow graph structures cleanly. CLOSURE sites are emitted as explicit
    placeholders naming the child-prototype index, never fabricated. Tests: `tests/test11-ironbrew1-vm.test.mjs` (synthetic prototypes + a guarded
    end-to-end check on the real main prototype).
+4. **`src/recover/ironbrew1-readable.js` (+ the lifter's `readable` mode) — developer-readable reconstruction.** Resolves constant-pool reads to
+   literals and global names, folds `t["Field"]`→`t.Field` and `obj.m(obj,…)`→`obj:m(…)`, drops interpreter bookkeeping, constant-folds, and runs a
+   sound copy-propagation + dead-store elimination over the register CFG (liveness by backward dataflow); a convergent join the structurer rejects is
+   fixed by bounded tail-duplication (`structureBlocks`). Registers become locals. On the chunk-1 main prototype this yields ~1150 lines of structured
+   Lua in which the real program is visible (`Instance.new("RotationCurve")`, `CFrame.Angles`, `Enum.KeyInterpolationMode`, `FloatCurve`/`RotationCurve`
+   construction, a rolling fingerprint). Identifiers come only from the constant pool — nothing is invented; VM machinery that could not be safely
+   reduced is preserved and labelled.
 
 ## Research sources (read, licences recorded)
 

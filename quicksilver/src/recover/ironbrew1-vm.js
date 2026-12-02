@@ -75,25 +75,87 @@ function formatNum(v) {
  * Transform a parsed handler body. Returns { body: Stmt[], term } where term is a CFG terminator
  * ({kind:'goto'|'branch'|'return'}) or null for fallthrough. Register and primitive names are rewritten in place.
  */
-function transformBody(stmts, i, nextPc) {
+function transformBody(stmts, i, nextPc, opts = {}) {
+  const { kget = null, readable = false } = opts;
   let term = null;
 
   // Rewrite Name nodes for primitives, and detect/strip pc assignments.
   function isPc(node) {
     return node && node.type === 'Name' && node.name === 'yx';
   }
+  const isIdent = (s) => typeof s === 'string' && /^[A-Za-z_][A-Za-z0-9_]*$/.test(s);
+  function constLiteral(v) {
+    if (v === null || v === undefined) return { type: 'Nil' };
+    if (v === true) return { type: 'True' };
+    if (v === false) return { type: 'False' };
+    if (typeof v === 'number') return { type: 'Number', value: v };
+    if (typeof v === 'string') return { type: 'String', value: v };
+    return null; // table / unresolved constant: leave the K[...] read in place
+  }
+  // Numeric locals bound within this handler body (e.g. `local dun = 233`), so a constant-pool read indexed through
+  // that local (`xj[dun]`) can still be resolved.
+  const localNums = new Map();
+  for (const st of stmts) {
+    if (st.type === 'Local' && st.ids.length === 1 && st.values.length === 1 && st.values[0] && st.values[0].type === 'Number') {
+      localNums.set(st.ids[0].name, st.values[0].value);
+    }
+  }
   function rewriteExpr(e) {
     if (!e || typeof e !== 'object') return e;
     if (Array.isArray(e)) return e.map(rewriteExpr);
+    if (kget && e.type === 'Name' && localNums.has(e.name)) return { type: 'Number', value: localNums.get(e.name) };
     if (e.type === 'Name' && PRIM_NAMES[e.name]) return { ...e, name: PRIM_NAMES[e.name] };
+    if (kget && e.type === 'Index') {
+      const obj = e.obj;
+      const asNum = (node) => (node && node.type === 'Number' ? node.value : node && node.type === 'Name' && localNums.has(node.name) ? localNums.get(node.name) : null);
+      const isPool = (node) => node && node.type === 'Name' && (node.name === 'xj' || node.name === 'K');
+      // constant-pool read: xj[N] / K[N] (N literal or a numeric local)  ->  the literal value
+      if (isPool(obj)) {
+        const n = asNum(e.key);
+        if (n != null) { const lit = constLiteral(kget(n)); if (lit) return lit; }
+      }
+      // global read: wz[xj[N]] / env[K[N]] where the name resolves to an identifier  ->  the bare global name
+      if (obj && obj.type === 'Name' && (obj.name === 'wz' || obj.name === 'env')) {
+        let nameStr = null;
+        const key = e.key;
+        if (key && key.type === 'String') nameStr = key.value;
+        else if (key && key.type === 'Index' && isPool(key.obj)) { const n = asNum(key.key); if (n != null) { const v = kget(n); if (typeof v === 'string') nameStr = v; } }
+        if (nameStr != null && isIdent(nameStr)) return { type: 'Name', name: nameStr, __global: true };
+      }
+    }
     const out = {};
     for (const k in e) out[k] = k === 'type' ? e[k] : rewriteExpr(e[k]);
+    // constant-fold literal integer arithmetic (e.g. register index `136 + 1` -> 137)
+    if (kget && out.type === 'Binary' && out.left && out.left.type === 'Number' && out.right && out.right.type === 'Number') {
+      const a = out.left.value, b = out.right.value;
+      const v = out.op === '+' ? a + b : out.op === '-' ? a - b : out.op === '*' ? a * b : out.op === '%' ? a % b : out.op === '/' && b !== 0 ? a / b : null;
+      if (v != null && Number.isFinite(v)) return { type: 'Number', value: v };
+    }
+    // field access: t["Ident"] -> t.Ident (purely syntactic; reads the same field)
+    if (out.type === 'Index' && out.key && out.key.type === 'String' && isIdent(out.key.value)) out.dot = true;
     return out;
+  }
+  // In readable mode, VM upvalue-reference bookkeeping (upvalrefs[...] = ...) is interpreter internal, not program
+  // logic; drop it once the surrounding semantics are reconstructed.
+  function isScaffold(st) {
+    if (!readable) return false;
+    // interpreter upvalue bookkeeping: writes to xx (upvalrefs). Checked on the pre-rewrite names.
+    if (st.type === 'Assign' && st.targets.length === 1) {
+      let t = st.targets[0];
+      while (t && t.type === 'Index') t = t.obj;
+      if (t && t.type === 'Name' && (t.name === 'xx' || t.name === 'upvalrefs')) return true;
+    }
+    // a `local n = <number>` (a constant-pool index): rewriteExpr inlines every use of n to its literal, so the
+    // declaration is dead -> drop it.
+    if (kget && st.type === 'Local' && st.ids.length === 1 && st.values.length === 1 && st.values[0] && st.values[0].type === 'Number') return true;
+    return false;
   }
 
   // Extract a jump target from an expression that assigns yx. Returns a number, or null if not statically resolvable.
+  // IronBrew renders the target through a numeric local (`local dvp = <col>; ... yx = dvp`), so resolve those too.
   function jumpTarget(valueExpr) {
     if (valueExpr && valueExpr.type === 'Number') return valueExpr.value;
+    if (valueExpr && valueExpr.type === 'Name' && localNums.has(valueExpr.name)) return localNums.get(valueExpr.name);
     return null;
   }
 
@@ -122,6 +184,7 @@ function transformBody(stmts, i, nextPc) {
       term = { kind: 'return', values: (st.body[0].values || []).map(rewriteExpr) };
       continue;
     }
+    if (isScaffold(st)) continue;
     out.push(rewriteExpr(st));
   }
   return { body: out, term };
@@ -138,12 +201,13 @@ function transformBody(stmts, i, nextPc) {
  * @param {number} [proto.index]  prototype index (for labelling)
  * @returns {{ source:string, stats:object }}
  */
-export function liftPrototype({ cols, leafFor, meta, index = 0 }) {
+export function liftPrototype({ cols, leafFor, meta, index = 0, constants = null, readable = false }) {
   const yf = cols.yf;
   const n = yf.length; // instruction count + 1 (1-indexed)
   const insts = new Array(n);
   const stats = { instructions: n - 1, lifted: 0, closureSites: 0, dynamicJumps: 0, unresolved: 0, childProtos: new Set() };
   const parseErrors = [];
+  const kget = constants ? (idx) => (constants.$h ? constants.$h[String(idx)] : constants[idx]) : null;
 
   for (let i = 1; i < n; i++) {
     const op = yf[i];
@@ -158,7 +222,7 @@ export function liftPrototype({ cols, leafFor, meta, index = 0 }) {
       insts[i] = { body: [commentStmt(`opcode ${op}: ${leaf.text.replace(/\s+/g, ' ').slice(0, 80)}`)], term: null };
       continue;
     }
-    const { body, term } = transformBody(ast.body, i, i + 1);
+    const { body, term } = transformBody(ast.body, i, i + 1, { kget, readable });
     // CLOSURE detection: a call to the child resolver
     annotateClosures(body, stats);
     if (term && term.kind === 'goto' && term.dynamic) stats.dynamicJumps++;
@@ -203,6 +267,10 @@ export function liftPrototype({ cols, leafFor, meta, index = 0 }) {
     blocks.set(start, { stmts, term });
   }
 
+  // Readable mode: sound copy-propagation + dead-store elimination over the register CFG, so single-use temporaries
+  // fold into their uses and dead scratch writes disappear, before the graph is structured.
+  if (readable) optimizeBlocks(blocks);
+
   // Structure the control-flow graph.
   let bodyStmts;
   let structured = true;
@@ -210,19 +278,248 @@ export function liftPrototype({ cols, leafFor, meta, index = 0 }) {
     negate: (c) => (c.type === 'Unary' && c.op === 'not' ? c.arg : { type: 'Unary', op: 'not', arg: c.type === 'Binary' ? { type: 'Paren', expr: c } : c }),
     makeReturn: (values) => ({ type: 'Return', values: values || [] }),
   };
-  try {
-    bodyStmts = structure(blocks, 1, helpers);
-  } catch (e) {
-    structured = false;
-    if (!(e instanceof CfgError)) throw e;
-    bodyStmts = linearFallback(blocks, sortedLeaders);
-  }
+  const r = structureBlocks(blocks, 1, helpers);
+  if (r.ok) bodyStmts = r.stmts;
+  else { structured = false; bodyStmts = linearFallback(blocks, sortedLeaders); }
   stats.structured = structured;
   stats.parseErrors = parseErrors.length;
   stats.childProtos = [...stats.childProtos];
 
   const source = emitFunction(bodyStmts, meta, stats, index);
-  return { source, stats };
+  return { source, stats, body: bodyStmts };
+}
+
+/**
+ * Call structure(), and when it refuses a convergent block ("block X would be emitted twice"), tail-duplicate that
+ * block into its predecessors and retry. This resolves the reducible join/short-circuit patterns IronBrew's control
+ * flow produces (e.g. an environment-check chain whose failure arm every check jumps to) without touching the shared
+ * structurer. Bounded; if duplication cannot help (a genuine loop multi-entry / irreducible graph) it gives up and the
+ * caller falls back to a labelled-goto emission.
+ */
+function structureBlocks(blocksIn, entry, helpers) {
+  let blocks = new Map([...blocksIn].map(([k, v]) => [k, { stmts: v.stmts, term: { ...v.term } }]));
+  const MAX = 400;
+  for (let attempt = 0; attempt < MAX; attempt++) {
+    try {
+      return { ok: true, stmts: structure(blocks, entry, helpers) };
+    } catch (e) {
+      if (!(e instanceof CfgError)) throw e;
+      const m = /block (\S+) would be emitted twice/.exec(e.message);
+      if (!m) return { ok: false };
+      const idRaw = m[1];
+      const id = blocks.has(idRaw) ? idRaw : blocks.has(Number(idRaw)) ? Number(idRaw) : idRaw;
+      if (!duplicateForPreds(blocks, id, entry)) return { ok: false };
+    }
+  }
+  return { ok: false };
+}
+
+function termSuccs(t) { return t.kind === 'goto' ? [t.to] : t.kind === 'branch' ? [t.t, t.f] : []; }
+function retargetTerm(t, from, to) {
+  if (t.kind === 'goto' && t.to === from) t.to = to;
+  else if (t.kind === 'branch') { if (t.t === from) t.t = to; if (t.f === from) t.f = to; }
+}
+
+/** Tail-duplicate block `id`: give every predecessor past the first its own private copy. Returns false if it can't help. */
+function duplicateForPreds(blocks, id, entry) {
+  const preds = [];
+  for (const [pid, b] of blocks) for (const s of termSuccs(b.term)) if (s === id) preds.push(pid);
+  if (preds.length <= 1) return false; // not actually multi-entry; cannot fix this way
+  const target = blocks.get(id);
+  if (!target) return false;
+  // a self-reaching block (loop header) cannot be duplicated away safely
+  if (termSuccs(target.term).includes(id)) return false;
+  let copyN = 0;
+  // keep the original for the first predecessor; clone for the rest
+  for (let i = 1; i < preds.length; i++) {
+    const pid = preds[i];
+    const copyId = `${id}#${++copyN}`;
+    blocks.set(copyId, { stmts: target.stmts.map((s) => s), term: { ...target.term } });
+    retargetTerm(blocks.get(pid).term, id, copyId);
+  }
+  if (id === entry) return false; // never duplicate the entry
+  return true;
+}
+
+// --- readable-mode register optimisation over the basic-block CFG ---------------------------------------------------
+
+const isRegNode = (x) => x && x.type === 'Index' && x.obj && x.obj.type === 'Name' && x.obj.name === 'reg' && x.key && x.key.type === 'Number';
+const regOf = (x) => x.key.value;
+const IDENT_RE = /^[A-Za-z_][A-Za-z0-9_]*$/;
+// fold a single Binary(Number,Number) node, and tidy t["Ident"] -> t.Ident; otherwise return the node unchanged
+function foldArith(o) {
+  if (o && o.type === 'Binary' && o.left && o.left.type === 'Number' && o.right && o.right.type === 'Number') {
+    const a = o.left.value, b = o.right.value;
+    const v = o.op === '+' ? a + b : o.op === '-' ? a - b : o.op === '*' ? a * b : o.op === '%' ? ((a % b) + b) % b : o.op === '/' && b !== 0 ? a / b : null;
+    if (v != null && Number.isFinite(v)) return { type: 'Number', value: v };
+  }
+  if (o && o.type === 'Index' && o.key && o.key.type === 'String' && IDENT_RE.test(o.key.value)) o.dot = true;
+  return o;
+}
+const isSimple = (st) => st && (st.type === 'Assign' || st.type === 'CallStmt' || st.type === 'Local');
+function plainDef(st) { // `reg[d] = rhs` -> d, else null
+  if (st && st.type === 'Assign' && st.targets.length === 1 && isRegNode(st.targets[0]) && st.values.length === 1) return regOf(st.targets[0]);
+  return null;
+}
+function hasCall(node) {
+  let f = false;
+  (function w(n) { if (f || !n || typeof n !== 'object') return; if (Array.isArray(n)) return n.forEach(w); if (n.type === 'Call' || n.type === 'MethodCall') { f = true; return; } for (const k in n) if (k !== 'type') w(n[k]); })(node);
+  return f;
+}
+// register reads in a node; when isTarget, the outermost reg[k] is a write (skip), nested ones are reads
+function regReads(node, out, isTarget = false) {
+  if (!node || typeof node !== 'object') return;
+  if (Array.isArray(node)) return node.forEach((n) => regReads(n, out, isTarget));
+  if (isRegNode(node)) { if (!isTarget) out.add(regOf(node)); else regReads(node.key, out, false); return; }
+  for (const k in node) if (k !== 'type') regReads(node[k], out, false);
+}
+// collect every register that is written (an assignment target reg[k]) anywhere inside a statement/subtree
+function collectWrites(node, out) {
+  if (!node || typeof node !== 'object') return;
+  if (Array.isArray(node)) return node.forEach((n) => collectWrites(n, out));
+  if (node.type === 'Assign') for (const t of node.targets) if (isRegNode(t)) out.add(regOf(t));
+  if (node.type === 'Local') { /* locals are not registers */ }
+  for (const k in node) if (k !== 'type') collectWrites(node[k], out);
+}
+function stmtReads(st) {
+  const r = new Set();
+  const d = plainDef(st);
+  if (d != null) regReads(st.values[0], r);
+  else {
+    for (const t of (st.targets || [])) regReads(t, r, true);
+    regReads(st.values || st, r);
+    if (!st.targets) regReads(st, r);
+  }
+  return r;
+}
+function termReads(term) {
+  const r = new Set();
+  if (!term) return r;
+  if (term.kind === 'branch') regReads(term.cond, r);
+  if (term.kind === 'return' && term.values) regReads(term.values, r);
+  return r;
+}
+
+function optimizeBlocks(blocks) {
+  const ids = [...blocks.keys()];
+  const succ = (b) => (b.term.kind === 'goto' ? [b.term.to] : b.term.kind === 'branch' ? [b.term.t, b.term.f] : []).filter((x) => x != null && blocks.has(x));
+  // use/def per block (use = upward-exposed reads; terminator reads count as uses after the stmts)
+  const useB = new Map(), defB = new Map();
+  for (const [id, b] of blocks) {
+    const use = new Set(), def = new Set();
+    for (const st of b.stmts) {
+      if (!isSimple(st)) {
+        // opaque control statement (a handler's own loop/if): conservatively treat every reg it reads as an
+        // upward-exposed use, and every reg it writes (assignment targets anywhere inside) as a def.
+        const rd = new Set(); regReads(st, rd);
+        for (const r of rd) if (!def.has(r)) use.add(r);
+        collectWrites(st, def);
+        continue;
+      }
+      for (const r of stmtReads(st)) if (!def.has(r)) use.add(r);
+      const d = plainDef(st); if (d != null) def.add(d);
+    }
+    for (const r of termReads(b.term)) if (!def.has(r)) use.add(r);
+    useB.set(id, use); defB.set(id, def);
+  }
+  // backward dataflow for liveOut
+  const liveIn = new Map(), liveOut = new Map();
+  for (const id of ids) { liveIn.set(id, new Set()); liveOut.set(id, new Set()); }
+  let changed = true;
+  while (changed) {
+    changed = false;
+    for (const id of ids) {
+      const b = blocks.get(id);
+      const out = new Set();
+      for (const s of succ(b)) for (const r of liveIn.get(s)) out.add(r);
+      const inn = new Set(out);
+      for (const r of defB.get(id)) inn.delete(r);
+      for (const r of useB.get(id)) inn.add(r);
+      if (inn.size !== liveIn.get(id).size || out.size !== liveOut.get(id).size) changed = true;
+      liveIn.set(id, inn); liveOut.set(id, out);
+    }
+  }
+  // per-block copy-prop + dead-store elimination
+  for (const [id, b] of blocks) {
+    b.stmts = copyPropBlock(b.stmts, b.term, liveOut.get(id));
+  }
+}
+
+function copyPropBlock(stmts, term, liveOut) {
+  // count reads per reg within the block (incl terminator) and after each index
+  const n = stmts.length;
+  // readsAfter[i][r]: whether reg r is read at a statement index > i (or in terminator) before being redefined
+  // We compute, for a def at i of reg d, the set of use indices of d after i until redef.
+  const out = stmts.map((s) => s);
+  const avail = new Map(); // reg -> { exprHolder, defIdx, se }
+  const deleted = new Set();
+
+  const usesAfter = (reg, from) => {
+    const idxs = [];
+    for (let j = from + 1; j < n; j++) {
+      const st = out[j];
+      if (!isSimple(st)) { const rr = new Set(); regReads(st, rr); if (rr.has(reg)) idxs.push(j); const d = plainDef(st); if (d === reg) return { idxs, redef: true }; continue; }
+      const rd = stmtReads(st); if (rd.has(reg)) idxs.push(j);
+      if (plainDef(st) === reg) return { idxs, redef: true };
+    }
+    const tr = termReads(term); if (tr.has(reg)) idxs.push('term');
+    return { idxs, redef: false };
+  };
+
+  const isLit = (e) => e && (e.type === 'Number' || e.type === 'String' || e.type === 'True' || e.type === 'False' || e.type === 'Nil' || (e.type === 'Name' && e.__global));
+  const clone = (e) => (e && typeof e === 'object' ? JSON.parse(JSON.stringify(e)) : e);
+  const inlineOK = (reg) => {
+    const a = avail.get(reg);
+    if (!a) return null;
+    // a literal / global name is free to duplicate into every use; the dead def is removed afterwards
+    if (isLit(a.expr)) return { lit: true, expr: clone(a.expr) };
+    const { idxs, redef } = usesAfter(reg, a.defIdx);
+    // otherwise inline only a single-use temporary whose value does not escape the block
+    if (idxs.length !== 1) return null;
+    if (!redef && liveOut.has(reg)) return null; // value escapes the block through this def
+    return { lit: false, expr: a.expr, defIdx: a.defIdx };
+  };
+
+  function subReads(node) {
+    if (!node || typeof node !== 'object') return node;
+    if (Array.isArray(node)) return node.map(subReads);
+    if (isRegNode(node)) { const a = inlineOK(regOf(node)); if (a) { if (!a.lit) { deleted.add(a.defIdx); avail.delete(regOf(node)); } return a.expr; } return node; }
+    const o = {};
+    for (const k in node) o[k] = k === 'type' ? node[k] : subReads(node[k]);
+    return foldArith(o);
+  }
+
+  for (let i = 0; i < n; i++) {
+    let st = out[i];
+    if (!isSimple(st)) { avail.clear(); continue; } // opaque control statement: barrier
+    const d = plainDef(st);
+    if (d != null) {
+      const rhs = subReads(st.values[0]);
+      out[i] = { ...st, values: [rhs] };
+      const se = hasCall(rhs);
+      if (se) for (const [r, a] of [...avail]) if (a.se) avail.delete(r);
+      for (const [r, a] of [...avail]) { const rr = new Set(); regReads(a.expr, rr); if (rr.has(d)) avail.delete(r); }
+      avail.set(d, { expr: rhs, defIdx: i, se });
+    } else {
+      out[i] = subReads(st);
+      if (hasCall(out[i])) for (const [r, a] of [...avail]) if (a.se) avail.delete(r);
+    }
+  }
+  // substitute into terminator (branch cond / return values)
+  if (term && term.kind === 'branch') term.cond = subReads(term.cond);
+  if (term && term.kind === 'return' && term.values) term.values = term.values.map(subReads);
+
+  // dead-store elimination: drop a pure `reg[d]=rhs` with no later read in the block, when the register is either
+  // overwritten later in the block (redef) or not live-out (so the value is genuinely dead).
+  for (let i = 0; i < n; i++) {
+    if (deleted.has(i)) continue;
+    const st = out[i];
+    const d = plainDef(st);
+    if (d == null || hasCall(st.values[0])) continue;
+    const { idxs, redef } = usesAfter(d, i);
+    if (idxs.length === 0 && (redef || !liveOut.has(d))) deleted.add(i);
+  }
+  return out.filter((_, i) => !deleted.has(i));
 }
 
 function commentStmt(text) {
