@@ -46,25 +46,91 @@ function foldMethods(node) {
   return out;
 }
 
-/** reg[k] -> Name r_k throughout. */
-function renameRegisters(node) {
+// Lower the leading letter (or leading uppercase acronym run) of an identifier: ScreenGui->screenGui, UIStroke->uiStroke.
+function camelize(s) {
+  s = String(s).replace(/[^A-Za-z0-9_]/g, '');
+  if (!s) return '';
+  const m = /^[A-Z]+/.exec(s);
+  if (m && m[0].length > 1) { const run = m[0]; const keepLast = run.length < s.length; return run.slice(0, keepLast ? -1 : run.length).toLowerCase() + s.slice(keepLast ? run.length - 1 : run.length); }
+  return s[0].toLowerCase() + s.slice(1);
+}
+const LUA_KW = new Set(['and','break','do','else','elseif','end','false','for','function','if','in','local','nil','not','or','repeat','return','then','true','until','while','game','workspace']);
+
+// Roblox datatype globals whose .new(...) result is accurately named after the type.
+const DATATYPES = new Set(['CFrame', 'Vector3', 'Vector2', 'UDim', 'UDim2', 'Color3', 'Rect', 'NumberRange', 'NumberSequence', 'ColorSequence', 'RotationCurveKey', 'FloatCurveKey', 'Region3', 'BrickColor', 'Ray', 'Path2DControlPoint']);
+
+/**
+ * Derive an evidence-based base name from an assigned expression, or null to leave it generic. Deliberately
+ * conservative: only kinds that are *accurate regardless of how the register is later reused* (a boolean is a flag, a
+ * number is n, Instance.new("Frame") is a frame, CFrame.new() is a cframe). Anything whose meaning depends on context
+ * returns null, so the register stays a neutral v-name rather than carry a misleading identifier.
+ */
+function baseNameFromExpr(e) {
+  if (!e) return null;
+  if (e.type === 'True' || e.type === 'False') return 'flag';
+  if (e.type === 'Binary' && ['==', '~=', '<', '>', '<=', '>=', 'and', 'or'].includes(e.op)) return 'flag';
+  if (e.type === 'Unary' && e.op === 'not') return 'flag';
+  if (e.type === 'Number') return 'n';
+  // Instance.new("ClassName") -> className
+  if (e.type === 'Call' && e.fn && e.fn.type === 'Index' && e.fn.obj && e.fn.obj.type === 'Name' && e.fn.obj.name === 'Instance'
+      && e.fn.key && e.fn.key.value === 'new' && e.args[0] && e.args[0].type === 'String') return camelize(e.args[0].value);
+  // KnownDatatype.new(...) -> datatype
+  if (e.type === 'Call' && e.fn && e.fn.type === 'Index' && e.fn.obj && e.fn.obj.type === 'Name' && DATATYPES.has(e.fn.obj.name) && e.fn.key && e.fn.key.value === 'new') return camelize(e.fn.obj.name);
+  return null;
+}
+
+/**
+ * Rename register names (r\d+) to evidence-based locals derived from what each register is assigned. A register is
+ * named only when its assignments agree on a kind; otherwise it stays a neutral vN. Names come from the recovered
+ * values (class names, properties, boolean/number kinds) — never invented.
+ */
+function nameRegisters(stmts) {
+  const assigns = new Map(); // regName -> [baseName|null,...]
+  (function scan(n) {
+    if (!n || typeof n !== 'object') return;
+    if (Array.isArray(n)) { n.forEach(scan); return; }
+    if (n.type === 'Assign' && n.targets.length === 1 && isReg(n.targets[0])) {
+      const name = 'r' + n.targets[0].key.value;
+      const arr = assigns.get(name) || []; arr.push(baseNameFromExpr(n.values[0])); assigns.set(name, arr);
+    }
+    for (const k in n) if (k !== 'type') scan(n[k]);
+  })(stmts);
+
+  // choose a base per register: the majority non-null kind, else generic 'v'
+  const order = [...assigns.keys()].sort((a, b) => Number(a.slice(1)) - Number(b.slice(1)));
+  const rename = new Map(); const used = new Map();
+  const uniq = (base) => { const c = (used.get(base) || 0) + 1; used.set(base, c); return c === 1 ? base : base + c; };
+  for (const reg of order) {
+    const kinds = assigns.get(reg).filter(Boolean);
+    const distinct = new Set(kinds);
+    // name only when every assignment agrees on one accurate kind (no SSA here, so a reused register stays generic)
+    let base = (distinct.size === 1) ? [...distinct][0] : 'v';
+    if (!/^[A-Za-z_][A-Za-z0-9_]*$/.test(base) || LUA_KW.has(base)) base = 'v';
+    rename.set(reg, uniq(base));
+  }
+  return rename;
+}
+
+/** reg[k] -> Name (evidence-based local) throughout, using the rename map; unmapped registers fall back to r_k. */
+function renameRegisters(node, rename) {
   if (!node || typeof node !== 'object') return node;
-  if (Array.isArray(node)) return node.map(renameRegisters);
-  if (isReg(node)) return { type: 'Name', name: 'r' + node.key.value };
+  if (Array.isArray(node)) return node.map((x) => renameRegisters(x, rename));
+  if (isReg(node)) { const r = 'r' + node.key.value; return { type: 'Name', name: rename.get(r) || r }; }
   const out = {};
-  for (const k in node) out[k] = k === 'type' ? node[k] : renameRegisters(node[k]);
+  for (const k in node) out[k] = k === 'type' ? node[k] : renameRegisters(node[k], rename);
   return out;
 }
 
-function collectLocals(stmts) {
+/** Collect the local names actually present in the renamed tree, given the set of names the rename produced. */
+function collectLocals(stmts, localNameSet) {
   const names = new Set();
   (function walk(n) {
     if (!n || typeof n !== 'object') return;
     if (Array.isArray(n)) { n.forEach(walk); return; }
-    if (n.type === 'Name' && /^r\d+$/.test(n.name)) names.add(n.name);
+    if (n.type === 'Name' && (localNameSet.has(n.name) || /^r\d+$/.test(n.name))) names.add(n.name);
     for (const k in n) if (k !== 'type') walk(n[k]);
   })(stmts);
-  return [...names].sort((a, b) => Number(a.slice(1)) - Number(b.slice(1)));
+  return [...names];
 }
 
 /**
@@ -75,8 +141,10 @@ function collectLocals(stmts) {
  * @param {number} index   prototype index
  */
 export function reconstructReadable(body, meta, stats, index = 0) {
-  let stmts = renameRegisters(foldMethods(body));
-  const usedNames = collectLocals(stmts);
+  let stmts = foldMethods(body);
+  const rename = nameRegisters(stmts);
+  stmts = renameRegisters(stmts, rename);
+  const usedNames = collectLocals(stmts, new Set(rename.values()));
 
   const params = [];
   for (let p = 1; p <= (meta.params || 0); p++) params.push('a' + p);

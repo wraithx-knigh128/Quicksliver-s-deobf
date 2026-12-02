@@ -149,3 +149,36 @@ Tests:
 
 The production pipeline classifies this sample as **structurally reconstructed (main prototype) / children require dynamic interpretation** — never a
 completed or verified reconstruction of the whole program, and never a false success.
+
+---
+
+## 7. Why the Luraph (RuzHub) output reads as source and this IronBrew-1 output does not
+
+A previous QuickSilver result (a Luraph v15 script, "RuzHub") reconstructs to clean, developer-style Lua — named locals (`screenGui`, `frame`, `flag`),
+`local function fn2(arg)`, `obj.InputBegan:Connect(function(input) … end)`. Test 11 does not reach that for the whole program. The difference is **not**
+a quality gap in one backend that a better pass would close; it is three concrete, measured differences in what each obfuscator leaves statically
+recoverable:
+
+1. **Complete proto tree vs. a single prototype.** Luraph's decoder yields **ordinary Lua 5.1 bytecode for the entire program** — the main chunk *and*
+   every nested function and callback are present as prototypes in the decoded blob. IronBrew-1's deserialiser yields **exactly one** materialised
+   prototype (the bootstrap); its child prototypes — the user's own functions — are **encrypted and decrypted on demand by the running interpreter**
+   (verified: the prepared tree holds one `[44]` prototype; the resolver `xi(index)` returns nil for every index when called cold; `RuzHub`-style
+   `local function fn2` simply has no static counterpart here). No decompiler can emit a function that was never decoded.
+
+2. **Ordinary bytecode vs. a bespoke, adversarial VM.** Luraph decodes to standard Lua 5.1 bytecode, which QuickSilver's decompiler
+   (`src/decompile/decompile.js`) consumes directly — that decompiler is what produces the SSA expressions, usage-based names and nested-function
+   recovery. IronBrew-1 is a bespoke register machine: its instructions must be hand-translated, and its control flow is **anti-tamper**. Measured
+   directly: translating the Test 11 main prototype to Lua 5.1 bytecode and feeding it to that same decompiler makes it **worse** — the decompiler
+   rejects the whole function (`unstructured jump at 104 to 1900`) and emits a single `error(...)` line. The clean-bytecode decompiler cannot structure
+   IronBrew-1's control flow; QuickSilver's own CFF unflattener + `structureBlocks` tail-duplication (used by this lifter) can.
+
+3. **Plain control flow vs. computed/self-modifying jumps.** The IronBrew-1 bootstrap contains computed jumps and self-modifying opcode slots (the
+   `yk`/opcode-rewrite anti-tamper). Those have no clean Lua-bytecode equivalent and are the residual the readable layer labels rather than guesses.
+
+So the pipeline weakness that *was* real — the lifter not applying decompiler-grade constant/identifier resolution and copy-propagation — is now fixed
+(§2.4: registers become evidence-named locals, constants/globals resolved, control flow structured). The remaining distance to the RuzHub result is the
+part that is **not** a pipeline defect: IronBrew-1 does not hand over the program's functions statically, and its bootstrap is adversarial bytecode the
+general decompiler is not meant to structure. The honest consequence: for Luraph the decoder exposes everything, so QuickSilver reconstructs everything;
+for this IronBrew-1 sample the decoder exposes one anti-tamper prototype, so QuickSilver reconstructs that prototype cleanly and reports the rest as
+requiring dynamic interpretation. Consistent *backend*, different *decoder surface* — demonstrated, not asserted. (`src/recover/ironbrew1-bytecode.js`
+holds the bytecode-translation experiment that produced the measurement in point 2.)
