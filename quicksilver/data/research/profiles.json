@@ -1,6 +1,6 @@
 {
  "schema": 1,
- "generatedAt": "2026-11-20T16:26:04.924Z",
+ "generatedAt": "2026-12-02T03:57:00.751Z",
  "gates": {
   "real": {
    "minFixtures": 8,
@@ -1253,7 +1253,7 @@
    "id": "ironbrew1",
    "name": "IronBrew 1",
    "kind": "open-source",
-   "summary": "The first IronBrew (Lua 5.1 VM obfuscator for Roblox): a header comment \"this file was generated using ironbrew1\" and one wrapper function with dozens of one- and two-letter parameters. A reconstruction engine for it exists in the dynamic service (api/_engine/luraph); the static pipeline only identifies it.",
+   "summary": "The first IronBrew (Lua 5.1 register-VM obfuscator for Roblox): a header comment \"this file was generated using ironbrew1\" and one wrapper function with dozens of one- and two-letter parameters over a literal constant table. The payload is Ascii85 then a custom serializer; each prototype stores its instruction stream column-major (8 permuted arrays) dispatched by a binary-search tree on an opcode column, with a concrete per-opcode handler over a register array. The static pipeline unflattens the computed-state control flow (src/recover/statecff.js) and lifts a prototype's register-VM back to structured Lua (src/recover/ironbrew1-vm.js). Child prototypes are decrypted lazily, only when their CLOSURE executes, so nested user functions are not statically recoverable from a sample without driving the interpreter (a dynamic/dumper technique, outside the static boundary).",
    "versions": [
     {
      "id": "unversioned",
@@ -1270,24 +1270,59 @@
      },
      "characteristics": [
       {
-       "text": "bytecode VM",
+       "text": "register VM (Lua 5.1 lineage)",
        "knownAs": "documented",
        "sources": [
-        "https://github.com/vyxonq-dev/obfuscator-samples"
+        "https://github.com/vyxonq-dev/obfuscator-samples",
+        "https://github.com/ezmkmey/ironbrew1-deobfuscator"
        ]
       },
       {
-       "text": "decimal-escaped program data",
+       "text": "Ascii85 + custom serializer payload",
        "knownAs": "documented",
        "sources": [
-        "https://github.com/vyxonq-dev/obfuscator-samples"
+        "https://github.com/vyxonq-dev/obfuscator-samples",
+        "https://github.com/ezmkmey/ironbrew1-deobfuscator"
+       ]
+      },
+      {
+       "text": "column-major instruction stream (per-build permutation)",
+       "knownAs": "documented",
+       "sources": [
+        "https://github.com/vyxonq-dev/obfuscator-samples",
+        "https://github.com/ezmkmey/ironbrew1-deobfuscator"
+       ]
+      },
+      {
+       "text": "binary-search opcode dispatch with per-opcode handlers",
+       "knownAs": "documented",
+       "sources": [
+        "https://github.com/vyxonq-dev/obfuscator-samples",
+        "https://github.com/ezmkmey/ironbrew1-deobfuscator"
+       ]
+      },
+      {
+       "text": "computed-state control-flow flattening",
+       "knownAs": "documented",
+       "sources": [
+        "https://github.com/vyxonq-dev/obfuscator-samples",
+        "https://github.com/ezmkmey/ironbrew1-deobfuscator"
+       ]
+      },
+      {
+       "text": "lazily-decrypted child prototypes",
+       "knownAs": "documented",
+       "sources": [
+        "https://github.com/vyxonq-dev/obfuscator-samples",
+        "https://github.com/ezmkmey/ironbrew1-deobfuscator"
        ]
       },
       {
        "text": "one wrapper function with duplicated parameter names",
        "knownAs": "documented",
        "sources": [
-        "https://github.com/vyxonq-dev/obfuscator-samples"
+        "https://github.com/vyxonq-dev/obfuscator-samples",
+        "https://github.com/ezmkmey/ironbrew1-deobfuscator"
        ]
       }
      ],
