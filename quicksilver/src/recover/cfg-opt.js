@@ -225,7 +225,34 @@ function applyStatement(st, env, escaping) {
       const v = k < vals.length ? vals[k] : open ? null : { type: 'Nil' };
       if (v && !escaping.has(t.name)) env.set(t.name, v); else env.delete(t.name);
     });
+    return;
   }
+  // Any other statement may write names too: `x += 1`, `local x = ...`, a `for` variable, an assignment inside an `if`, a `do`, a loop. A value
+  // known before it is not known after it. (Test 11: leaves of computed-state machines hold all of these; MoonVeil leaves never did, so the
+  // old code only looked at plain assignments and carried stale constants across `i += 1`.)
+  if (st.type === 'CallStmt') return;
+  for (const name of writtenNames(st)) env.delete(name);
+}
+
+/** Every name a statement can assign, looking into nested blocks and functions (a closure may write an upvalue when it is called). */
+function writtenNames(st) {
+  const out = new Set();
+  const visit = (n) => {
+    if (!n || typeof n !== 'object') return;
+    if (Array.isArray(n)) { n.forEach(visit); return; }
+    switch (n.type) {
+      case 'Assign': for (const t of n.targets) if (t.type === 'Name') out.add(t.name); break;
+      case 'CompoundAssign': if (n.target.type === 'Name') out.add(n.target.name); break;
+      case 'Local': for (const id of n.ids) out.add(id.name); break;
+      case 'LocalFunction': out.add(n.id.name); break;
+      case 'NumFor': out.add(n.id.name); break;
+      case 'GenFor': for (const id of n.ids) out.add(id.name); break;
+      default: break;
+    }
+    for (const [k, v] of Object.entries(n)) if (k !== 'line' && k !== 'pos' && v && typeof v === 'object') visit(v);
+  };
+  visit(st);
+  return out;
 }
 
 const meetInto = (into, other) => {
