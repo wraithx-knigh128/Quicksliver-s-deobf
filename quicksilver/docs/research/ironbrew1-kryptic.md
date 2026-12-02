@@ -30,8 +30,12 @@ could not touch it; the new `src/recover/statecff.js` does (104 of 105 machines 
 
 **The VM itself** (recovered by running only the decoder + deserializer): the payload string is **Ascii85** (base-85, 5 chars → 4 bytes, with a
 rolling byte transform), then a **custom serializer** yields a prototype tree. Each prototype's instruction stream is stored **column-major**: 8
-parallel arrays, permuted per build (chunk 1: `xp = [7,4,2,5,1,3,8,6]`), holding `{opcode, A, B, C, …}`. The interpreter is a **register machine**
-(`ys` = registers): 183 distinct handlers are used in chunk 1, extracted and readable, e.g.
+parallel arrays, permuted per build (chunk 1: `xp = [7,4,2,5,1,3,8,6]`), holding `{opcode, A, B, C, …}`. The dispatch column `xo[xp[1]]` holds the
+**opcode value** (chunk 1 main: values 0..2217, most small with a few large anti-tamper opcodes near the start); the interpreter dispatches it
+through a **binary-search tree** whose **leaves are concrete per-opcode handlers** — there are 2431 leaves, 2382 of them for a single opcode value.
+(An earlier pass mis-read the opcode column and keyed handlers off the wrong array; the authoritative mapping is the dispatcher's own leaves,
+keyed by the live `xo[xp[1]]` values.) The interpreter is a **register machine** (`ys` = registers): each handler is ordinary Lua over `ys`, the
+constant pool `xj`, the environment `wz` and the pc `yx`, e.g.
 
 | handler | meaning |
 |---|---|
@@ -56,6 +60,14 @@ This matches the register-VM lineage (IronBrew/Lua-5.1-style opcodes), not a sta
    was carried stale across `+=`, `local`, a `for` variable, and assignments inside nested blocks. It now clears every name a statement can write.
    This is a correctness fix for **every** CFG-based lifter (MoonVeil, Obscura, Zartha, Vmify, …), not only Test 11; the regression suite confirms
    no fixture changed its result.
+3. **`src/recover/ironbrew1-vm.js` — the register-VM → Lua lifter.** Given a prototype's recovered data (opcode/operand columns, constant pool,
+   the dispatcher's per-opcode handler leaves, and the header), it renders each instruction's handler with that instruction's operands substituted,
+   parses the concrete Lua, rewrites the register array `ys[k]` to `reg[k]` and the VM primitives to readable names, and lifts every assignment to
+   the pc `yx` into a control-flow terminator (unconditional/conditional jump, or return). The instructions become basic blocks whose terminators
+   feed `src/decompile/cfg.js` `structure()`, which recovers `if`/`while`/`break`; the structured body is printed as a Lua function. On the Test 11
+   chunk-1 main prototype it lifts **3051 of 3055** instructions and the control-flow graph structures cleanly. CLOSURE sites are emitted as explicit
+   placeholders naming the child-prototype index, never fabricated. Tests: `tests/test11-ironbrew1-vm.test.mjs` (synthetic prototypes + a guarded
+   end-to-end check on the real main prototype).
 
 ## Research sources (read, licences recorded)
 
@@ -68,6 +80,19 @@ This matches the register-VM lineage (IronBrew/Lua-5.1-style opcodes), not a sta
 ## Honest status
 
 Detected ✓, both layers understood ✓, outer wrapper removed and **control-flow flattening undone** ✓ (statecff), the **VM instruction model
-recovered** ✓ (decoder, serializer, register handlers). **Full source not yet reconstructed**: the register-VM → Lua lifting (turning the recovered
-instruction stream + handlers back into functions, loops and branches) is the remaining step, tracked for a follow-up. The production pipeline
-reports `partial` for this sample; nothing claims a completed reconstruction.
+recovered** ✓ (decoder, serializer, binary-search dispatcher, per-opcode register handlers), and the **register VM lifted back to structured Lua** ✓
+for a prototype (`src/recover/ironbrew1-vm.js`; the chunk-1 main prototype: 3051/3055 instructions, control flow structured).
+
+**What is not recoverable from the sample, and exactly why.** IronBrew 1 decrypts a *child* prototype only when its CLOSURE instruction executes:
+after deserialise+prepare the whole payload holds exactly **one** materialised prototype (the bootstrap/loader); the resolver `xi(index)` returns
+nil when called cold (verified for every index 0..16), and the child instruction streams exist only as encrypted payload until the interpreter runs
+the CLOSURE. The chunk-1 main prototype has CLOSURE sites for child prototype **4** (`op 95`, pc 1841) and three computed children (`op 32`, pc
+1859/1884/3049) — these are the **user program's own functions**. Materialising them requires *driving the VM* (a dynamic / dumper technique: run
+the bootstrap until the CLOSURE fires, capture the decrypted child), which is exactly what the one independent IB1 deobfuscator
+(`ezmkmey/ironbrew1-deobfuscator`, MIT) does and what QuickSilver's static boundary deliberately excludes. So the top-level prototype is reversed
+and delivered; the nested user functions are not statically recoverable from this sample without executing the protected program. The production
+pipeline reports this as **structurally reconstructed (main prototype) / children require dynamic interpretation**, never a completed or verified
+reconstruction of the whole program.
+
+Artefacts (Test 11): the original sample (git-ignored, SHA-256 `b83bf2d9…dc40b`), the de-virtualized disassembly of the main prototype, and the
+lifted Lua of the main prototype. See `docs/REPORT-TEST-11.md`.

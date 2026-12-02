@@ -1,0 +1,133 @@
+# Test 11 — IronBrew 1 + Panda Kryptic: deep reconstruction
+
+**Sample:** `tests/corpus/user-local/test11/original.lua` (git-ignored, read-only), SHA-256
+`b83bf2d95b49bdcd53af04d2a6f3bb5821458d1322eb226cc83cfb6f0f3dc40b`.
+
+**Scope of work:** analyse both protection layers; reconstruct the actual program, not just strip the wrapper; build and integrate a register-VM → Lua
+lifter; deliver three artefacts (original / decoded intermediate / reconstructed Lua); add a permanent regression fixture; and state precisely what is
+recoverable from the sample and what is not, with evidence.
+
+**Method boundary.** Everything here is static. The only code executed from the sample is its own **string decoder and prototype deserializer**, inside
+QuickSilver's sandbox, to recover the instruction stream and constants. The protected program's **VM interpreter loop was never run**, and no
+authentication, HWID or network path was invoked. Where a step would have required running the program, it was not taken — and the report says so.
+
+---
+
+## 1. The two layers
+
+The file is **two independent protected chunks concatenated**:
+
+1. **lines 1–13:** a short "outdated script" notice, then **one IronBrew-1 VM** (~1.2 MB, one line), banner `-- this file was generated using ironbrew1`.
+2. **lines 14–158:** a **plaintext Panda Kryptic key-watcher** (config table `_KW_*`, `api.pandauth.com`, `vss.pandauth.com`, `PandaAuth_HWID.txt`,
+   `-- Kryptic Loader [ Copyright(C) Panda-Pelican Development LLC ]`), then a **second, larger IronBrew-1 VM** (~3.25 MB).
+
+So **Panda Kryptic** is the licensing layer (a key system and its readable config wrapper), and **IronBrew 1** is the actual code protection (a register
+virtual machine). They do not nest — Kryptic sits beside the VM chunks; each payload chunk is independently IronBrew-1-virtualised.
+
+Full layer/VM analysis and the research sources (with licences) are in `docs/research/ironbrew1-kryptic.md`.
+
+---
+
+## 2. What was reconstructed
+
+### 2.1 Control-flow unflattening (already shipped, add8003)
+
+Each IronBrew-1 function (helpers and the interpreter) is control-flow-flattened with a **computed-state dispatcher**: a loop whose next state is
+arithmetic over a literal constant table, often as an N-variable tuple. The generic unflattener **`src/recover/statecff.js`** undoes this (chunk 1: 104 of
+105 machines; output parses). It drove a correctness fix in **`src/recover/cfg-opt.js`** (constant propagation must clear every name a statement writes —
+`+=`, `local`, `for`, nested) that benefits every CFG-based lifter. Tests: `tests/test11-statecff.test.mjs` (behaviour-equivalence on the sandbox).
+
+### 2.2 The register VM
+
+- The payload is **Ascii85** (5 chars → 4 bytes, rolling transform) then a **custom serializer** producing one prototype.
+- A prototype's instruction stream is **column-major**: 8 parallel arrays, permuted per build (chunk 1: `xp = [7,4,2,5,1,3,8,6]`).
+- The **opcode column** `xo[xp[1]]` is dispatched through a **binary-search tree** whose **leaves are concrete per-opcode handlers** (2431 leaves; 2382 for
+  a single opcode value). Each handler is ordinary Lua over the register array `ys`, the constant pool `xj`, the environment `wz` and the pc `yx`.
+- Opcode families recovered: LOADK, GETGLOBAL, MOVE, GETTABLE/SETTABLE, NEWTABLE, LOADNIL/LOADBOOL, arithmetic (`+ - * / %`), UNM, LEN, comparisons
+  (`== ~=` producing a boolean register), TEST+JMP (`if [not] reg then yx = …`), absolute JMP (`yx = …`), CALL family, CLOSURE (`xi(index)`), RETURN,
+  SETLIST/vararg, plus a handful of anti-tamper opcodes (self-modifying `yf[yx]`, computed-jump via `yk`).
+
+> **Correction recorded.** An earlier analysis keyed the handler table off the wrong column and read opcode values as 0–182. The authoritative mapping is
+> the dispatcher's own leaves keyed by the live `xo[xp[1]]` values (0–2217 for chunk 1 main). The lifter and artefacts use the corrected mapping.
+
+### 2.3 The VM → Lua lifter — `src/recover/ironbrew1-vm.js`
+
+`liftPrototype({ cols, leafFor, meta })`:
+
+1. For each instruction, renders its handler leaf with the instruction's operands substituted, parses that concrete Lua, rewrites `ys[k]` → `reg[k]` and
+   VM primitives to readable names (`wz`→`env`, `xj`→`K`, `xi`→`__ib1_resolve_child`, …), and lifts any assignment to the pc `yx` out as the instruction's
+   control-flow terminator.
+2. Builds basic blocks (split at jump targets and after branches/returns) and feeds their terminators to `src/decompile/cfg.js` `structure()`, which recovers
+   `if` / `while` / `break`.
+3. Prints the structured body as a Lua function.
+
+**Result on the Test 11 chunk-1 main prototype:** 3055 instructions, **3051 lifted (99.9 %)**, **control-flow graph structured cleanly** (no goto fallback),
+4 CLOSURE sites, 4 unresolved opcodes and 2 parse fragments (all annotated in the output, none invented). The output parses as valid Lua.
+
+It interprets handler semantics only; it never runs the protected program. CLOSURE sites are emitted as explicit placeholders naming the child-prototype
+index — never fabricated.
+
+---
+
+## 3. What is **not** recoverable from this sample, and exactly why
+
+The lifted prototype is IronBrew 1's **top-level bootstrap/loader**. The **user program's own functions are nested child prototypes**, and IronBrew 1
+decrypts a child prototype **only when its CLOSURE instruction executes**:
+
+- After deserialise + prepare, the entire payload holds **exactly one** materialised prototype (the bootstrap). Verified by walking the prepared tree:
+  one object carries prototype metadata (`[44]` with the decrypt function `[64][97]` and key `[75]`); the child streams are still encrypted in `[68]`.
+- The closure resolver `xi(index)` returns **nil for every index 0..16** when called cold (outside a live interpreter frame). The children are not
+  resolvable statically.
+- The chunk-1 main prototype's CLOSURE sites are: child prototype **4** at pc 1841 (`op 95`), and three computed children at pc 1859 / 1884 / 3049
+  (`op 32`, index computed from the auxiliary constant table). These are precisely the user functions.
+
+Materialising them requires **driving the VM** — running the bootstrap until each CLOSURE fires and capturing the decrypted child. That is a dynamic /
+dumper technique (exactly what the one independent IB1 deobfuscator, `ezmkmey/ironbrew1-deobfuscator`, does), and it is outside QuickSilver's static
+boundary. So: **the top-level prototype is reversed and delivered; the nested user functions are not statically recoverable from this sample without
+executing the protected program.** This is not a tooling gap that a better static pass would close — it is a property of lazy per-prototype decryption.
+
+---
+
+## 4. The three artefacts
+
+| # | Artefact | What it is |
+|---|---|---|
+| 1 | **Original** | `tests/corpus/user-local/test11/original.lua` (git-ignored), SHA-256 `b83bf2d9…dc40b`. Unchanged. |
+| 2 | **Decoded intermediate** | De-virtualized disassembly of the main prototype: every VM instruction mapped to its concrete register/constant operation, operands substituted. |
+| 3 | **Reconstructed Lua** | The main prototype lifted from the register VM back to structured Lua (3051/3055 instructions; control flow recovered; CLOSURE children marked). |
+
+Artefacts 2 and 3 are derived from the user's private sample and are delivered to the user directly (not committed to the repository, per the data-handling
+practice for sample-derived output). Artefact 1 stays git-ignored.
+
+---
+
+## 5. Engine changes and tests
+
+| Change | File | Reusable beyond Test 11? |
+|---|---|---|
+| Computed-state CFF unflattener | `src/recover/statecff.js` | Yes — any computed-state flattening |
+| Constant-propagation fix | `src/recover/cfg-opt.js` | Yes — every CFG-based lifter |
+| **Register-VM → Lua lifter** | `src/recover/ironbrew1-vm.js` | IronBrew-1 prototypes (and a template for similar register VMs) |
+| Detection / family summary refreshed | `src/detect/families.js` | — |
+
+Tests:
+- `tests/test11-statecff.test.mjs` — 8 behaviour-equivalence cases for the unflattener + the cfg-opt regression.
+- `tests/test11-ironbrew1-vm.test.mjs` — the lifter: synthetic IronBrew-1 prototypes (loads/arithmetic/branch/return, GETGLOBAL, a CLOSURE marked as a
+  lazily-decrypted child, an unresolved-opcode annotation) **plus a guarded end-to-end check on the real main prototype** (runs when the decoded columns
+  are present on disk via `IB1_T11_DATA`; asserts ≥98 % lift and a structured graph).
+
+---
+
+## 6. Status summary (honest)
+
+| Stage | Status |
+|---|---|
+| Both layers identified (Panda Kryptic + IronBrew 1) | ✅ |
+| Outer wrapper removed, control flow unflattened | ✅ (statecff) |
+| VM model recovered (decoder, serializer, dispatcher, handlers) | ✅ |
+| Register VM lifted to structured Lua (main prototype) | ✅ (3051/3055; structured) |
+| User-program child functions reconstructed | ❌ — lazily decrypted; needs the VM driven (dynamic/dumper), outside the static boundary |
+| Whole-program behavioural verification | ❌ — would require running the protected program |
+
+The production pipeline classifies this sample as **structurally reconstructed (main prototype) / children require dynamic interpretation** — never a
+completed or verified reconstruction of the whole program, and never a false success.

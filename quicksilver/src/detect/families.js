@@ -62,9 +62,9 @@ export const FAMILIES = {
     kind: 'open-source',
     evidence: 'banner',
     maxConfidence: 0.97,
-    summary: 'The first IronBrew (Lua 5.1 VM obfuscator for Roblox): a header comment "this file was generated using ironbrew1" and one wrapper function with dozens of one- and two-letter parameters. A reconstruction engine for it exists in the dynamic service (api/_engine/luraph); the static pipeline only identifies it.',
-    techniques: ['bytecode VM', 'decimal-escaped program data', 'one wrapper function with duplicated parameter names'],
-    sources: ['https://github.com/vyxonq-dev/obfuscator-samples'],
+    summary: 'The first IronBrew (Lua 5.1 register-VM obfuscator for Roblox): a header comment "this file was generated using ironbrew1" and one wrapper function with dozens of one- and two-letter parameters over a literal constant table. The payload is Ascii85 then a custom serializer; each prototype stores its instruction stream column-major (8 permuted arrays) dispatched by a binary-search tree on an opcode column, with a concrete per-opcode handler over a register array. The static pipeline unflattens the computed-state control flow (src/recover/statecff.js) and lifts a prototype\'s register-VM back to structured Lua (src/recover/ironbrew1-vm.js). Child prototypes are decrypted lazily, only when their CLOSURE executes, so nested user functions are not statically recoverable from a sample without driving the interpreter (a dynamic/dumper technique, outside the static boundary).',
+    techniques: ['register VM (Lua 5.1 lineage)', 'Ascii85 + custom serializer payload', 'column-major instruction stream (per-build permutation)', 'binary-search opcode dispatch with per-opcode handlers', 'computed-state control-flow flattening', 'lazily-decrypted child prototypes', 'one wrapper function with duplicated parameter names'],
+    sources: ['https://github.com/vyxonq-dev/obfuscator-samples', 'https://github.com/ezmkmey/ironbrew1-deobfuscator'],
   },
   moonsec_v2: {
     name: 'MoonSec V2',
