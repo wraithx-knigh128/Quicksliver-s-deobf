@@ -175,7 +175,20 @@ an observable source in the program, and there is a test for each kind.
     encoded string of at least 1 KB and the range-decoder constants (`16777215`, `4294967295`, `buffer`).
 - It runs the file's **own decoder** in the no-network sandbox, with `load` hooked to capture the decoded chunk and halt. The decoded chunk
   replaces the wrapper. The VM is never run, and no executor, HWID or anti-tamper check is emulated.
-- On the authorised v15.2 sample (`local/test8b/message-7.lua`, 1,714,035 bytes): (pending: final measurement run in progress)
+- On the authorised v15.2 sample (`local/test8b/message-7.lua`, 1,714,035 bytes), run end to end through the unified pipeline with no
+  network:
+
+  | | Before (`1818164`) | After |
+  |---|---|---|
+  | Outer layer | still present: the 1,650,394-character encoded blob is reported as "does not read as text" | removed by the file's own decoder: a 242,187-byte Lua chunk (the inner VM) replaces the wrapper |
+  | Steps | fold (73), tidy (2), rename (179) | `luraph.outer` (1), then the generic passes run over the inner VM: fold (2501), dataflow (552), … |
+  | Output | 1,743,986 bytes | 964,094 bytes |
+  | Verdict | `not-deobfuscated`, PARTIAL (0.20) | `not-deobfuscated`, PARTIAL (0.15); "a Luraph-protected program … nothing rebuilt it" |
+  | Delivery / fetch attempts | 0 | 0 |
+  | Time | 6 s | 54 s (the decoder emulation is bounded by `luraphOuterMs`, 45 s by default) |
+
+  The structure reader tried three of the inner VM's dispatch loops and **rejected** its own results because they did not parse. Its
+  guard worked, and the report lists each rejection with its reason.
 - **What the layer held is the Luraph v15 VM, with the program as its bytecode.** That VM is not lifted to source here, so the program is
   still not readable. The step records `innerIsVm: true, lifted: false`, the verdict stays `not-deobfuscated`, and the report says so in
   words. This is progress on layer removal, not a reconstruction.
