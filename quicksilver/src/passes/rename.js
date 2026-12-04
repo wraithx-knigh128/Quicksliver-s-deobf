@@ -455,7 +455,10 @@ export function renamePass(chunk, options = {}) {
   // a generator that writes every name as `_` + lowercase letters (Obscura: `_whhovvle`, `_ccuvelis`): in such a script a leading underscore
   // is its scheme, not an author's, and those names are not protected
   const underNames = new Set(vars.map((v) => v.name).filter((n) => /^_+[a-z][a-z_]*$/.test(n)));
-  const underScheme = underNames.size >= 6 && vars.filter((v) => v.name.startsWith('_')).length * 2 >= vars.length;
+  // the same with mixed case (simple_html: `_YKcinggn`, `_rmiiMCBF`, `_EcjoSloB`): `_` + letters, most of them plainly machine made
+  const underLetters = [...new Set(vars.map((v) => v.name).filter((n) => /^_[A-Za-z]{5,}$/.test(n)))];
+  const underScheme = (underNames.size >= 6 && vars.filter((v) => v.name.startsWith('_')).length * 2 >= vars.length)
+    || (underLetters.length >= 6 && underLetters.filter((n) => looksObfuscated(n)).length * 2 >= underLetters.length);
   const eligible = (v) => {
     if (v.name === 'self' || v.name === '_') return false;
     if (keepAuthored && authoredName(v.name, strictAuthored) && !(underScheme && v.name.startsWith('_'))) return false;

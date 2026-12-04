@@ -149,6 +149,10 @@ return lIIlIllI, IlIlIlIl, lIlIIlIl, IIlIlIlI, llIIlIlI`);
   const ob = recoverSource(fs.readFileSync(new URL('./corpus/obfuscated/obscura-1.1.0/s05_nested_functions__level-2.lua', import.meta.url), 'latin1'), { nexus: true }).output;
   assert.doesNotMatch(ob, /\b_whhovvle\d*\b|\b_gckobdm\b/, 'the generator\'s names are renamed');
   assert.match(ob, /for i = #list, 1, -1 do/, 'a loop counter is named as one');
+  // the same scheme in mixed case (`_YKcinggn`, `_rmiiMCBF`): one of its names reads like words by chance and is not kept
+  const sh = recoverSource(fs.readFileSync(new URL('./corpus/obfuscated/simple_html/s07_roblox_style__default.lua', import.meta.url), 'latin1'), { nexus: true }).output;
+  assert.doesNotMatch(sh, /\b_YKcinggn\b/);
+  assert.match(sh, /local humanoid = character:WaitForChild\("Humanoid"\)/, 'named from what it holds, as the author did');
 });
 
 test('param: a local function connected to one signal by name is that signal\'s handler, with the documented parameters', () => {

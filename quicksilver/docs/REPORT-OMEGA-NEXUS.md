@@ -61,7 +61,7 @@ were being destroyed, not added.
   | Clyde look-alike alphabets | `_Ollv`, `__0IOdr`, `_Olleg` |
   | letter-pair plausibility: a word with two letter pairs not found in English (one, if the word has five letters or fewer) | `_whhovvle`, `arlyoOcmqo`, `_gckobdm` |
   | strict word test, applied only in scripts whose machine-made names are random letters | Hercules `EkbzfOmz` |
-  | underscore scheme: a script whose generator prefixes every name with `_` | Obscura |
+  | underscore scheme: a script whose generator prefixes every name with `_`, in lowercase or mixed case | Obscura `_whhovvle`; simple_html `_YKcinggn` |
   | a renamer's counter suffix `<word>__<n>`; the word itself is given back as the name when nothing better is known | `radius__4`, `itemName__21` |
 
   The letter-pair table is derived from this repository's own English documentation; the derivation is in the code comment. It was measured
