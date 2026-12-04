@@ -29,7 +29,11 @@ contacted: `fetchAttempts` is 0 on both samples. The only code run was Luraph's 
    - The IronBrew 1 readable lifter is **not** connected to the website (section 3.4).
 4. **Platform.** I agree with the preferred direction: the website is primary and the bot is a thin companion on the same `deobfuscate()`,
    with no engine of its own. The bot is designed, not built. A yes or no is needed before I write any bot code.
-5. **Regression.** (pending: final measurement run in progress)
+5. **Regression.**
+   - Unit suite with the reference Lua runtime: 1,506 tests, **0 fail**, 8 skipped (material not stored in the repository).
+   - Browser e2e: 92 tests, **0 fail**, 1 environmental skip.
+   - Corpus: no author name lost, no outcome changed, no crash.
+   - Junkie, IronBrew and Luraph verdicts are unchanged except where this round made them more accurate.
 
 ## 1. The "param" output
 
@@ -271,7 +275,18 @@ See `docs/PLATFORM-OMEGA-NEXUS.md`. In short:
 
 ## 6. Regression
 
-(pending: final measurement run in progress)
+| Check | Command | Result |
+|---|---|---|
+| Unit and integration, with the reference Lua runtime | `QS_LUA_PYTHON=.runtime/venv/bin/python npm test` | **1,506 tests: 1,498 pass, 0 fail, 8 skipped**. The skips are git-ignored material: AztupBrew and Colisseum fixtures whose licences forbid committing them, and two user scripts. |
+| The same without the runtime (earlier in the round) | `npm test` | 1,505 tests: 1,015 pass, 0 fail, 490 skipped (the reference-Lua tests) |
+| Browser end to end (Chromium) | `npm run test:e2e` | **92 tests: 91 pass, 0 fail, 1 skipped** (the "engine not installed" page needs a site build without the Luraph engine) |
+| Format records | `node tools/formats/measure.mjs --check` (inside `npm test`) | pass. The two outputs whose names improved (MoonVeil 2.0.26 rideafish, SnowVeil 1 sample 2) were regenerated, and nothing else drifted. |
+| Corpus naming against the originals | scan of 1,230 fixtures (§1.5) | 0 author names lost, 0 outcome changes, 0 crashes |
+| IronBrew 2 / IronBrikked / Prometheus / MoonSec / Obscura / Zartha / Hercules / MoonVeil fixtures | inside `npm test` (`formats*`, `ironbrew*`, `xxix-*`, `xxx-*`, `xxxi-*`) | unchanged, all pass |
+| IronBrew 1 lifter | `tests/test11-ironbrew1-vm.test.mjs` | synthetic cases pass; the real-sample case skips without `IB1_T11_DATA` |
+| Luraph v15 | `tests/luraph-v152.test.mjs` (8 tests) | pass, including the guarded real-sample case (outer layer removed, `innerIsVm` true, verdict `not-deobfuscated`) |
+| Junkie | `tests/junkie-regions.test.mjs`, `xxxii-*`, `xxxiii-*`, `xxxiv-*`, `xxxv-antitamper` | pass; the protected loader is byte-identical to the shipped one, the headline says the program is absent, no fetch |
+| New tests this round | `tests/param-names.test.mjs` (12), `tests/junkie-regions.test.mjs` (4), `tests/luraph-v152.test.mjs` (+3) | pass |
 
 ## 7. Known issues
 
