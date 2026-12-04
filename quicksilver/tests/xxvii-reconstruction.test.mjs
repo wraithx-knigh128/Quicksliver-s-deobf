@@ -127,10 +127,24 @@ test('names: nothing is invented — without evidence a placeholder stays a plac
 test('evidence: every result counts its placeholder names, and the outcome says so without changing the class', () => {
   const n = namingEvidence(parse('local _r1 = 1 local a1 = 2 local Players = game:GetService("Players") local value = 3 print(_r1, a1, Players, value)'));
   assert.deepEqual(n, { locals: 4, placeholders: 3, params: 0, placeholderParams: 0 });
-  const r = recoverSource(read(path.join(zdir, 's05_nested_functions__default.lua')), {});
-  assert.ok(r.outcome.evidence.recovery.naming.locals > 0);
-  assert.ok(r.outcome.met.some((m) => /local names are placeholders/.test(m)));
-  assert.equal(r.outcome.outcome, 'syntax-valid-unverified', 'names do not change what the program does, so they do not change the class');
+  // the note is stated exactly when half or more of the locals are placeholders; which fixture crosses that line moves as naming improves
+  // (OMEGA-NEXUS: s05's `memoize(fn)` / `map(list, fn)` parameters are now `callback`, from being called, and it fell to 17 of 35)
+  let noted = 0;
+  for (const f of ['s05_nested_functions__default.lua', 's04_control_flow__default.lua', 's01_minify_basic__default.lua']) {
+    const r = recoverSource(read(path.join(zdir, f)), {});
+    const n = r.outcome.evidence.recovery.naming;
+    assert.ok(n.locals > 0);
+    const says = r.outcome.met.some((m) => /local names are placeholders/.test(m));
+    assert.equal(says, n.locals >= 4 && n.placeholders * 2 >= n.locals, `${f}: ${n.placeholders} of ${n.locals} placeholders, note ${says}`);
+    if (says) noted++;
+    assert.equal(r.outcome.outcome, 'syntax-valid-unverified', 'names do not change what the program does, so they do not change the class');
+  }
+  assert.equal(noted, 0, 'none of these crosses the line any more');
+  // a minified module whose parameters nothing in the program describes: mostly placeholders, and the outcome says so
+  const m = recoverSource('local _0x1a={} local _0x2b=function(_0x3c,_0x4d,_0x5e) return _0x3c.._0x4d.._0x5e end local _0x6f=function(_0x7a,_0x8b) return _0x7a*_0x8b end _0x1a.a=_0x2b _0x1a.b=_0x6f return _0x1a', {});
+  assert.deepEqual(m.outcome.evidence.recovery.naming, { locals: 8, placeholders: 5, params: 5, placeholderParams: 5 });
+  assert.ok(m.outcome.met.some((x) => /5 of 8 local names are placeholders/.test(x)), 'a reconstruction that is mostly placeholders says so');
+  assert.equal(m.outcome.outcome, 'syntax-valid-unverified');
 });
 
 // ---- the site's pipeline (NEXUS) classes a lifted program as the plain pipeline does ---------------------------------------------------

@@ -131,7 +131,10 @@ export function buildReport({ detection, steps, confidence, adaptive, vm = null 
   const families = (detection.families || []).filter((f) => f.confidence >= 0.5);
 
   const lines = [START];
-  const remoteOnly = (detection.classes || []).some((c) => c.id === 'remote-loader' || c.id === 'cached-remote-loader');
+  // OMEGA-NEXUS: a Junkie script whose protected loader was recognised holds the creator's loader code only; the program is delivered by the
+  // service at run time. The confidence measures how well the file's own code was rebuilt, so the headline says what the file lacks instead.
+  const junkieProgramAbsent = steps.some((s) => s.id === 'junkie.protected-loader' && s.status === 'applied' && s.detail && s.detail.programInFile === false);
+  const remoteOnly = junkieProgramAbsent || (detection.classes || []).some((c) => c.id === 'remote-loader' || c.id === 'cached-remote-loader');
   lines.push(...wrap(`Result: ${remoteOnly ? 'THE PROGRAM IS NOT IN THIS FILE' : (LABEL[level] || LABEL.none)} (confidence ${level}, ${Number(confidence.score || 0).toFixed(2)}). This is a reconstruction, not the original source: names, comments and layout are not recovered.`, '-- ', '--   '));
   if (families.length) {
     // Prompt XXIX: a family known only from its banner is said to be so; the banner is text the file's owner can write or remove

@@ -1,5 +1,5 @@
 {
- "generatedAt": "2026-11-26T15:53:49.187Z",
+ "generatedAt": "2026-12-04T12:29:36.852Z",
  "engine": "src/recover/pipeline.js",
  "records": [
   {
@@ -187,7 +187,7 @@
     }
    ],
    "unresolved": 0,
-   "outputBytes": 44347,
+   "outputBytes": 44352,
    "reference": {
     "literals": 81,
     "found": 77,
@@ -525,7 +525,7 @@
     }
    ],
    "unresolved": 0,
-   "outputBytes": 66248
+   "outputBytes": 66297
   }
  ]
 }

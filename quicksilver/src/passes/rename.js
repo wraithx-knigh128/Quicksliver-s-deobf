@@ -91,6 +91,77 @@ export function looksObfuscated(name) {
   try { return !readableIdentifier(name); } catch { return true; }
 }
 
+/**
+ * A name a person chose: three or more characters, every part a word, abbreviation or acronym, and not one of the shapes machines hand
+ * out (looksObfuscated) nor a placeholder this pass or a decompiler writes (`param1`, `value2`, `tbl`). Such a name says something the
+ * rebuilder cannot know better, so it is never traded for a placeholder.
+ */
+export function authoredName(name, strict = false) {
+  if (!name || name.length < 3 || looksObfuscated(name) || isShortName(name)) return false;
+  if (PLACEHOLDER.test(name)) return false;
+  // a tool's disambiguation suffix (`radius__4`, `itemName__21`): the word is the author's, the name is not; the pass may give the word back
+  if (SUFFIXED.test(name)) return false;
+  // Clyde-style look-alikes with one ordinary letter or digit on the end (`_Ollv`, `_I1Olf`, `__OllOs`, `_Olll8`): three or more characters from
+  // the look-alike alphabet and at most one outside it
+  const lookAlike = (name.match(/[_O0Il1]/g) || []).length;
+  if (lookAlike >= 3 && name.length - lookAlike <= 1) return false;
+  // Clyde-style look-alikes with two or three ordinary letters on the end (`__0IOdr`, `_I0Oea`, `_Olleg`): a look-alike run, then the tail
+  const tail = name.match(/^([_O0Il1]{3,})[a-z]{1,3}$/);
+  if (tail && /[_01]/.test(tail[1]) && /[OIl0]/.test(tail[1])) return false;
+  // every word in it reads like English letter pairs (a generator's random letters rarely do: `_whhovvle`, `arlyoOcmqo`, `_gckobdm`)
+  if (implausibleWords(name)) return false;
+  // a random-letter generator's names (Hercules: `iGUjwMBik`, `EkbzfOmz`, `fksIcxcVAxf`) can pass the word test by chance; in a script whose
+  // machine-made names are of that kind (`strict`) a name must also read like words: one lone capital at most, no run of four consonants, and
+  // a fifth or more of its letters vowels
+  if (strict && !ABBREVIATIONS.has(name.toLowerCase())) {
+    const caps = name.match(/[A-Z]+(?![a-z])|[A-Z]?[a-z]+/g) || [];
+    if (caps.filter((c, i) => c.length === 1 && /[A-Z]/.test(c) && i < caps.length - 1).length > 1) return false;
+    if (caps.some((c) => /[a-z]/.test(c) && consonantRun(c.replace(/^[A-Z]/, '')) >= 4)) return false;
+    const letters = (name.match(/[A-Za-z]/g) || []);
+    if (letters.filter((c) => /[aeiou]/i.test(c)).length * 5 < letters.length) return false;
+  }
+  let ok;
+  try { ok = readableIdentifier(name); } catch { ok = false; }
+  if (!ok) return false;
+  // a person's name has a word in it: a run of three or more letters with a vowel (`player`, `hit`, `Part`) or a known abbreviation (`msg`,
+  // `cfg`). Obfuscators that mix look-alike letters and digits (`_I1l12`, `_O01e`, `__01g`, Clyde's names) pass readableIdentifier chunk by
+  // chunk but have no word, and a minifier's three-letter run without a vowel (`xqz`) is not one either.
+  // look-alike runs that mix I, l and 1 (`_IIlt`, `lIl`) are an obfuscator's alphabet and count as no letters at all (`Illegal` keeps `egal`)
+  const words = name.replace(/[Il1]*(?:I[l1]|[l1]I)[Il1]*/g, '_').match(/[A-Z]?[a-z]+|[A-Z]+(?![a-z])/g) || [];
+  if (!words.some((w) => (w.length >= 3 && hasVowel(w)) || ABBREVIATIONS.has(w.toLowerCase()))) return false;
+  // mostly letters: a name that is half digits and underscores is a generator's
+  const letters = (name.match(/[A-Za-z]/g) || []).length;
+  if (letters * 2 < name.length + 1) return false;
+  return true;
+}
+// Letter pairs of English words: every pair that occurs in at least two different words of this project's own English documentation
+// (docs/**/*.md, prose only: code blocks, inline code and URLs removed; 4,527 distinct words of three or more letters; 402 of the 484 pairs
+// seen). A word of an identifier that holds two pairs outside this set, or one in a word of five letters or fewer, is not read as English:
+// a generator's random letters (`_whhovvle`: hh, vv, vl; `arlyoOcmqo`: mq, qo). Measured on the corpus, where the originals give the
+// author's names: none of the 89 original names that pass the other tests is refused, and 26% of the obfuscators' readable-looking names are.
+const COMMON_BIGRAMS = new Set('aa ab ac ad ae af ag ai ak al am an ao ap aq ar as at au av aw ax ay az ba bc be bf bi bj bl bm bo bp br bs bt bu bx by ca cc cd ce cf ch ci ck cl co cr cs ct cu cy da db dd de df dg di dk dl dm dn do dp dr ds dt du dv dy ea eb ec ed ee ef eg eh ei ej el em en eo ep eq er es et eu ev ew ex ey fa fe ff fi fl fo fr fs ft fu fy ga ge gg gh gi gl gm gn go gr gs gt gu gy gz ha hb he hf hi hl hm hn ho hr hs ht hu hw hx hy ia ib ic id ie if ig ii ik il im in io ip iq ir is it iu iv ix iz ja je jo js ju ka kb kd ke kf ki kk kl kn ko kr ks kt ku la lb ld le lf lg li lk ll lm ln lo lp ls lt lu lv ly ma mb mc me mi ml mm mn mo mp ms mu mv my na nb nc nd ne nf ng nh ni nj nk nl nm nn no np nr ns nt nu nv nw nx ny oa ob oc od oe of og oi oj ok ol om on oo op or os ot ou ov ow ox oy oz pa pb pc pd pe ph pi pl pm po pp pr ps pt pu pv py qs qu ra rb rc rd re rf rg ri rk rl rm rn ro rp rr rs rt ru rv rw ry sa sb sc sd se sf sg sh si sk sl sm sn so sp sr ss st su sw sy ta tb tc td te tf th ti tl tm to tp tr ts tt tu tv tw ty ua ub uc ud ue uf ug ui ul um un uo up ur us ut ux uy va ve vi vm vo wa we wh wi wl wn wo wr ws wt xa xc xe xh xi xm xo xp xt xx xy yc ye yi yl ym yn yo yp ys yt yw yz za ze zi zs zy'.split(' '));
+/** Does a word of this identifier not read like English letter pairs? Abbreviations (`msg`, `idx`) are exempt; two-letter words need a vowel. */
+export function implausibleWords(name) {
+  const words = name.replace(/^_+|_+$/g, '').split(/_+/).flatMap((p) => p.match(/[A-Z]+(?![a-z])|[A-Z]?[a-z]+|\d+/g) || []).filter((c) => /[a-z]/i.test(c));
+  return words.some((w) => {
+    const l = w.toLowerCase();
+    if (ABBREVIATIONS.has(l)) return false;
+    if (l.length === 2) return !/[aeiouy]/.test(l);
+    if (l.length < 3) return false;
+    let rare = 0;
+    for (let i = 0; i + 1 < l.length; i++) if (!COMMON_BIGRAMS.has(l.slice(i, i + 2))) rare++;
+    return rare >= 2 || (rare >= 1 && l.length <= 5);
+  });
+}
+// `<word>__<n>`: a renamer that keeps the original word and appends a counter to keep names apart (the corpus' lab-flatten transform)
+const SUFFIXED = /^([A-Za-z][A-Za-z0-9]*?)__\d+$/;
+// Names this pass and the decompilers write when nothing better is known: never an author's.
+// An underscore in front (`_tbl`, `_fn`, `_src`: Obscura's VM runtime) does not make one an author's.
+const PLACEHOLDER = /^(?:param|value|tbl|fn|str|num|flag|obj|list|iter|rnd|count|kind|instance|unk|var|arg)\d*$|^_+(?:param|value|tbl|fn|str|num|flag|obj|list|iter|rnd|count|kind|instance|unk|var|arg|src|tmp|ret|res|val|args)\d*$/;
+// Words a word-list name generator (Prometheus' "confuse" generator and its copies) draws from besides the standard globals: a script with
+// several locals named like these is using decoy names, not its author's.
+const DECOY_WORDS = new Set(['loadfile', 'dofile', 'gsub', 'gmatch', 'gfind', 'hookfunction', 'traceback', 'getinfo', 'getlocal', 'setlocal', 'getupvalue', 'setupvalue', 'upvalueid', 'upvaluejoin', 'sethook', 'gethook', 'rawlen', 'randomseed', 'popen', 'tmpfile', 'tmpname', 'setvbuf', 'readline', 'readlines', 'coroutine', 'yield', 'resume']);
+
 // Names the runtime may bind implicitly: Lua 5.1 gives every function declared with `...` a local `arg`
 // (LUA_COMPAT_VARARG), so a generated name `arg` would capture an outer variable inside such a function.
 const RESERVED_NAMES = new Set(['arg', '_ENV', 'self']);
@@ -211,6 +282,47 @@ export function kindFromMembers(members) {
   return kinds.size === 1 ? [...kinds][0] : null;
 }
 
+// What a parameter is, read from where the program passes it (Prompt OMEGA-NEXUS). Each entry is a function whose documentation names the
+// parameter at that position: a value passed as the argument of `player:Kick(x)` is the kick message, of `Instance.new(x)` a class name. Only
+// functions whose parameter means one thing are listed (print, warn, tostring take anything and decide nothing).
+//   Lua reference manual (lua.org/manual/5.1): error(message), loadstring(string [, chunkname]), setmetatable(table, metatable)
+//   Roblox engine API (create.roblox.com/docs/reference/engine): Player:Kick(message), ServiceProvider:GetService(className),
+//   Instance:WaitForChild(childName), Instance:FindFirstChild(name), Instance:FindFirstChildOfClass(className), Instance:IsA(className),
+//   Instance:GetAttribute(attribute), Instance:SetAttribute(attribute, value), task.wait(duration), task.delay(duration, functionOrThread),
+//   task.spawn(functionOrThread), task.defer(functionOrThread), HttpService:JSONDecode(input), HttpService:JSONEncode(input), StarterGui:SetCore(parameterName, value)
+export const CALL_ARG_NAMES = {
+  method: {
+    Kick: ['message'], GetService: ['serviceName'], WaitForChild: ['childName', 'timeOut'], FindFirstChild: ['childName'], FindFirstChildOfClass: ['className'],
+    FindFirstChildWhichIsA: ['className'], FindFirstAncestor: ['ancestorName'], FindFirstAncestorOfClass: ['className'], IsA: ['className'],
+    GetAttribute: ['attribute'], SetAttribute: ['attribute'], SetCore: ['parameterName'], GetPropertyChangedSignal: ['property'], HttpGet: ['url'],
+  },
+  global: { error: ['message'], loadstring: ['source', 'chunkName'], setmetatable: [null, 'metatable'], wait: ['seconds'], delay: ['seconds', 'callback'], spawn: ['callback'], pcall: ['callback'], xpcall: ['callback', 'errorHandler'] },
+  field: {
+    'task.wait': ['duration'], 'task.delay': ['duration', 'callback'], 'task.spawn': ['callback'], 'task.defer': ['callback'], 'coroutine.wrap': ['callback'], 'coroutine.create': ['callback'],
+    'Instance.new': ['className', 'parent'], 'string.format': ['format'], 'os.date': ['format'],
+  },
+};
+// A parameter assigned to one of these properties holds that property's value: `label.Text = x` makes x the text. Properties whose name says
+// what the value is (Value, Data … say nothing) and that every class spells the same way.
+export const PROPERTY_SINKS = new Map([['Text', 'text'], ['Parent', 'parent'], ['Name', 'name'], ['CFrame', 'cframe'], ['Title', 'title'], ['Image', 'image'], ['Visible', 'visible'], ['Enabled', 'enabled'], ['Transparency', 'transparency'], ['PlaceholderText', 'placeholderText'], ['TextColor3', 'textColor'], ['BackgroundColor3', 'backgroundColor']]);
+
+/** The name the places a value is passed to agree on, or null: documented call arguments first, then property assignments, then "it is called". */
+export function nameFromSinks(s) {
+  if (!s) return null;
+  const one = (set) => (set && set.size === 1 ? [...set][0] : null);
+  if (s.args && s.args.size) return one(s.args);
+  if (s.props && s.props.size) return one(s.props);
+  if (s.called && !s.other) return 'callback';
+  return null;
+}
+
+/** `on<Signal>` for a function connected to exactly one signal name, or null (none, or several different signals). */
+export function handlerName(sigs) {
+  if (!sigs || sigs.size !== 1) return null;
+  const sig = [...sigs][0];
+  return /^[A-Z][A-Za-z0-9]*$/.test(sig) ? `on${sig}` : null;
+}
+
 // Enum types that share their name with an object's property (Enum.KeyCode, input.KeyCode): `x.KeyCode.E` is a lookup in `Enum`, not a property read
 const ENUM_SHARED = new Set(['KeyCode', 'UserInputType', 'UserInputState', 'Material', 'CameraType', 'HumanoidStateType', 'FloorMaterial']);
 
@@ -221,10 +333,35 @@ function gatherEvidence(chunk, info) {
   const callArgs = new Map();
   const returns = new Map();   // Func node -> returned expressions (single-value returns directly in that function)
   const signalParam = new Map(); // param Id node -> name
+  const connected = new Map();   // local function Var -> Set of signal names it is connected to by name (`x.Heartbeat:Connect(f)`)
+  const sinks = new Map();       // parameter Var -> { args:Set, props:Set, called:bool, other:bool } — where the program passes it (CALL_ARG_NAMES)
+  const sinkOf = (e) => {
+    const v = e && e.type === 'Name' ? info.varOf.get(e) : null;
+    if (!v || v.kind !== 'param' || v.writes.length) return null;
+    if (!sinks.has(v)) sinks.set(v, { args: new Set(), props: new Set(), called: false, other: false });
+    return sinks.get(v);
+  };
+  const recordArgs = (names, args) => { if (names) args.forEach((a, i) => { const s = names[i] ? sinkOf(a) : null; if (s) s.args.add(names[i]); }); };
   const funcStack = [];
   const visit = (n) => {
     if (!n || typeof n !== 'object') return;
     if (Array.isArray(n)) { n.forEach(visit); return; }
+    if (n.type === 'MethodCall') recordArgs(Object.hasOwn(CALL_ARG_NAMES.method, n.name) ? CALL_ARG_NAMES.method[n.name] : null, n.args);
+    if (n.type === 'Call') {
+      const f = n.fn;
+      // a global function the table describes (a local function's parameters are what callArgs reads, from the other side)
+      if (f.type === 'Name' && (info.varOf.get(f) || { isGlobal: true }).isGlobal) recordArgs(Object.hasOwn(CALL_ARG_NAMES.global, f.name) ? CALL_ARG_NAMES.global[f.name] : null, n.args);
+      if (f.type === 'Index' && f.obj.type === 'Name' && f.key.type === 'String') recordArgs(CALL_ARG_NAMES.field[`${f.obj.name}.${f.key.value}`], n.args);
+      const s = sinkOf(f);
+      if (s) s.called = true;
+    }
+    // passed anywhere as an argument: it may be anything there, so "it is called" alone no longer names it
+    if (n.type === 'Call' || n.type === 'MethodCall') n.args.forEach((a) => { const t = sinkOf(a); if (t) t.other = true; });
+    if (n.type === 'Assign' && n.targets.length === n.values.length) {
+      n.targets.forEach((t, i) => {
+        if (t.type === 'Index' && t.key && t.key.type === 'String' && PROPERTY_SINKS.has(t.key.value)) { const s = sinkOf(n.values[i]); if (s) s.props.add(PROPERTY_SINKS.get(t.key.value)); }
+      });
+    }
     if (n.type === 'Func') { funcStack.push(n); returns.set(n, []); }
     if (n.type === 'Return' && funcStack.length) returns.get(funcStack[funcStack.length - 1]).push(n.values.length === 1 ? n.values[0] : null);
     if (n.type === 'Assign' && n.targets.length === n.values.length) {
@@ -251,11 +388,23 @@ function gatherEvidence(chunk, info) {
       const names = sig && SIGNAL_PARAMS[sig];
       if (names) n.args[0].params.forEach((p, i) => { if (names[i]) signalParam.set(p, names[i]); });
     }
+    // a local function handed to `x.<Signal>:Connect(f)` by name: the handler of that signal (`onPlayerAdded`), and its parameters are the
+    // signal's documented arguments, as for an inline callback
+    if (n.type === 'MethodCall' && /^(?:Connect|Once|ConnectParallel)$/.test(n.name) && n.args.length === 1 && n.args[0].type === 'Name') {
+      const sig = n.obj.type === 'Index' && n.obj.key.type === 'String' && /^[A-Z][A-Za-z0-9]*$/.test(n.obj.key.value) ? n.obj.key.value : null;
+      const v = info.varOf.get(n.args[0]);
+      if (sig && v && !v.isGlobal) { if (!connected.has(v)) connected.set(v, new Set()); connected.get(v).add(sig); }
+    }
     for (const k of Object.keys(n)) if (k !== 'line' && k !== 'comments' && n[k] && typeof n[k] === 'object') visit(n[k]);
     if (n.type === 'Func') funcStack.pop();
   };
   visit(chunk);
-  return { assigned, callArgs, returns, signalParam, members, enumLike };
+  for (const [v, sigs] of connected) {
+    const f = v.init && v.init.type === 'Func' && !v.writes.length ? v.init : null;
+    const names = f && sigs.size === 1 ? SIGNAL_PARAMS[[...sigs][0]] : null;
+    if (names) f.params.forEach((p, i) => { if (names[i] && !signalParam.has(p)) signalParam.set(p, names[i]); });
+  }
+  return { assigned, callArgs, returns, signalParam, members, enumLike, sinks, connected };
 }
 
 function forInHints(stmt) {
@@ -291,7 +440,27 @@ export function renamePass(chunk, options = {}) {
   const wholesale = mode === 'all' || machine / vars.length > 0.5 || (mangled / vars.length > 0.5 && (machine > 0 || vars.length >= 12 || new Set(shortOnes.map((v) => v.name)).size >= 4));
   // When most names are machine made even `i` or `x` carries no information; `self` and `_` always stay. Otherwise a short name (`a`, `t`) is
   // renamed only when the program states a better one (a role, its initialiser, what it is used as) — never traded for a placeholder.
-  const eligible = (v) => (wholesale ? v.name !== 'self' && v.name !== '_' : looksObfuscated(v.name) || isShortName(v.name));
+  //
+  // A readable name a person wrote (`player`, `targetPart`, `onDone`) is not machine made however many machine-made names surround it: an
+  // obfuscator that renamed most locals but kept some parameters, or a decompiler that recovered debug names for some functions, leaves names
+  // the author chose. Wholesale mode used to rename those too, and with no evidence for a better name they became `param`, `param1`, `param2`
+  // (Prompt OMEGA-NEXUS: the site's "param" output). They are kept unless the person asked to rename every local (mode 'all'), or the script
+  // shows the signature of a word-list name generator (several locals named after standard globals: `print`, `pcall`, `string` …), whose
+  // readable names are decoys rather than the author's.
+  const decoys = vars.filter((v) => STDLIB_GLOBALS.has(v.name) || DECOY_WORDS.has(v.name)).length;
+  const keepAuthored = mode !== 'all' && decoys < 3;
+  // machine-made names that are random letters only (`iGUjwMBikQ`): some of the generator's names will look like words by chance
+  const randomLetters = vars.filter((v) => /^[A-Za-z]{6,}$/.test(v.name) && looksObfuscated(v.name)).length;
+  const strictAuthored = randomLetters >= 3 && randomLetters * 10 >= machine * 3;
+  // a generator that writes every name as `_` + lowercase letters (Obscura: `_whhovvle`, `_ccuvelis`): in such a script a leading underscore
+  // is its scheme, not an author's, and those names are not protected
+  const underNames = new Set(vars.map((v) => v.name).filter((n) => /^_+[a-z][a-z_]*$/.test(n)));
+  const underScheme = underNames.size >= 6 && vars.filter((v) => v.name.startsWith('_')).length * 2 >= vars.length;
+  const eligible = (v) => {
+    if (v.name === 'self' || v.name === '_') return false;
+    if (keepAuthored && authoredName(v.name, strictAuthored) && !(underScheme && v.name.startsWith('_'))) return false;
+    return wholesale || looksObfuscated(v.name) || isShortName(v.name);
+  };
   const weak = (v) => !wholesale && !looksObfuscated(v.name);
 
   // Names that must not be introduced: every global used anywhere, plus the standard library.
@@ -377,7 +546,14 @@ export function renamePass(chunk, options = {}) {
           if (seen.length && seen.every((x) => x && x === seen[0]) && !GENERIC_HINTS.has(seen[0])) h = seen[0];
         }
       }
+      // where the function passes it: the documented parameter of the API it reaches (`x:Kick(p)` → message), the property it sets, or "called"
+      if (!h) h = nameFromSinks(ev.sinks.get(v));
     }
+    // a function the program connects to one signal, by name and never reassigned: that signal's handler (`onHeartbeat`); its initialiser
+    // only says "a function" (`fn`)
+    if ((!h || h === 'fn') && funcNode(v) && !v.writes.length) h = handlerName(ev.connected.get(v)) || h;
+    // last: the word a suffixing renamer kept (`width__7` → width), when it reads as an author's name
+    if (!h) { const m = SUFFIXED.exec(v.name); if (m && authoredName(m[1])) h = m[1]; }
     return h;
   }
 

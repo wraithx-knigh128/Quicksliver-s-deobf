@@ -32,6 +32,8 @@ const missing = (...names) => (names.every((n) => fs.existsSync(localPath(n))) ?
 const enc = (s) => Uint8Array.from([...s].map((c) => c.charCodeAt(0) & 255));
 const strip = (t) => t.replace(/^\s*--.*\n/gm, '');
 const printStmt = (s) => print({ type: 'Chunk', body: [s] }).trim();
+// the stub's code, without the leading comments (OMEGA-NEXUS adds region labels in front of it; the statements themselves must not change)
+const printCode = (s) => print({ type: 'Chunk', body: [s] }, { comments: false }).trim();
 
 const WARNING = 'JNKIE Loader - Unauthorized tampering or debugging of protected scripts is strictly prohibited';
 // a synthetic protected loader: valid Lua, carries the template, and has constant expressions the generic passes would fold and locals they would rename
@@ -77,7 +79,10 @@ test('held out: the stub comes back exactly as shipped, while the rest of the fi
   assert.match(r.output, /"x" \.\. "y"/);
   const before = findProtectedLoader(parse(src));
   const after = findProtectedLoader(parse(r.output));
-  assert.equal(printStmt(after.node), printStmt(before.node), 'the stub prints identically before and after');
+  assert.equal(printCode(after.node), printCode(before.node), 'the stub\'s code prints identically before and after');
+  // labelled as the service's code, not the creator's program, once (the site pipeline re-enters recovery)
+  assert.equal((r.output.match(/==\[ Junkie protected loader: service code, not the creator's program \]/g) || []).length, 1);
+  assert.equal((r.output.match(/==\[ creator code \]/g) || []).length, 1);
   // the creator's own code is still processed as usual
   assert.match(r.output, /print\(100\)|local folded = 100/);
 });

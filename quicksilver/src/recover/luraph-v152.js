@@ -118,3 +118,38 @@ export function peelLuraphV152(source, { runSource, value }, opts = {}) {
     stats: { ok: r.ok, halted: !!r.halted, kind: r.kind, fuelUsed: r.fuelUsed, error: r.error ? String(r.error).slice(0, 200) : null },
   };
 }
+
+/**
+ * Is this the compressed outer wrapper the peeler is for, and nothing else? The step runs code from the file, so it must only ever run a
+ * decoder, never a virtual machine (that would be running the protected program). The wrapper is recognised by three things together:
+ *   - its whole top level is one `return setmetatable({ ... }, ...):ENTRY(...)` or `...:ENTRY()(...)` (a header comment aside);
+ *   - its table holds the encoded blob as a long string literal;
+ *   - the range decoder's renormalisation constants (2^24 - 1 and 2^32 - 1) and `buffer` are in the text.
+ * A Luraph build without the compression layer (the VM itself under the same `setmetatable` shape) has no such decoder and is refused.
+ * @param {string} source
+ * @param {object} ast the parsed chunk
+ * @returns {{ok:boolean, why:string}}
+ */
+export function looksLikeV15CompressedOuter(source, ast) {
+  const call = setmetatableReturn(ast);
+  if (!call) return { ok: false, why: 'the top level is not `return setmetatable({ ... }, ...):ENTRY(...)`' };
+  const blob = call.args[0].fields.some((f) => f.value && f.value.type === 'String' && String(f.value.value).length >= 1024);
+  if (!blob) return { ok: false, why: 'no encoded blob (a long string) in the wrapper table' };
+  if (!source.includes('16777215') || !source.includes('4294967295') || !/\bbuffer\b/.test(source)) return { ok: false, why: 'no range decoder (renormalisation constants and buffer) in the wrapper' };
+  return { ok: true, why: 'a compressed Luraph v15 outer wrapper: one setmetatable return holding an encoded blob and a range decoder' };
+}
+
+/**
+ * The `setmetatable({ ... }, ...)` call when the whole top level is `return setmetatable({ ... }, ...):ENTRY(...)` or `...:ENTRY()(...)`
+ * (the entry method may hand back the function that is then called), else null. Luraph v15 writes both its compressed outer wrapper and its
+ * VM in this shape; the decoded chunk having it is the evidence that what the wrapper held is the VM.
+ */
+export function setmetatableReturn(ast) {
+  const body = ast && ast.body;
+  if (!Array.isArray(body) || body.length !== 1 || body[0].type !== 'Return' || body[0].values.length !== 1) return null;
+  let e = body[0].values[0];
+  if (e && e.type === 'Call' && e.fn && e.fn.type === 'MethodCall') e = e.fn;
+  const call = e && e.type === 'MethodCall' ? e.obj : null;
+  if (!call || call.type !== 'Call' || !call.fn || call.fn.type !== 'Name' || call.fn.name !== 'setmetatable' || !call.args[0] || call.args[0].type !== 'Table') return null;
+  return call;
+}

@@ -19,7 +19,7 @@
 
 import { walk } from '../core/walk.js';
 import { analyze } from '../core/scope.js';
-import { ANTITAMPER_RE } from '../loader/junkie.js';
+import { ANTITAMPER_RE, describeProtectedLoader, protectedLoaderSentence } from '../loader/junkie.js';
 
 /** Cheap test on the source text: does it carry Junkie's tamper-warning template at all? */
 export function looksLikeJunkieLoader(source) {
@@ -79,10 +79,50 @@ export function holdOutProtectedLoader(ast) {
   return { held: { node, fromEnd: body.length - found.index }, info: { statements: node.body ? node.body.length : 0, namesRead } };
 }
 
-/** Put the held statement back where it was (counted from the end, because the passes may add or remove statements before it). */
+/**
+ * Put the held statement back where it was (counted from the end, because the passes may add or remove statements before it), and label the two
+ * parts of the file so a reader can tell loader code from program logic (OMEGA-NEXUS): the creator's code above, Junkie's delivery client below.
+ * Only comments are added; the statements themselves are exactly as shipped.
+ */
 export function restoreProtectedLoader(ast, held) {
   if (!held || !held.node) return false;
   const at = Math.max(0, ast.body.length - held.fromEnd);
   ast.body.splice(at, 0, held.node);
+  labelRegions(ast, at, held.node);
   return true;
+}
+
+// ASCII only (the output may be handled as a byte string), wrapped to the printer's width
+const ascii = (s) => s.replace(/[‘’]/g, "'").replace(/…/g, '...').replace(/[^\x20-\x7e]/g, '');
+function wrap(text, width = 112) {
+  const out = []; let cur = '';
+  for (const w of ascii(text).split(/\s+/)) { if (cur && cur.length + 1 + w.length > width) { out.push(cur); cur = w; } else cur = cur ? `${cur} ${w}` : w; }
+  if (cur) out.push(cur);
+  return out;
+}
+const comment = (text) => ({ kind: 'line', text: ` ${text}`, region: true });
+
+/** The region comments for the creator's part and for the protected loader. */
+export function regionComments(node) {
+  const d = describeProtectedLoader(node);
+  return {
+    creator: [
+      comment('==[ creator code ]================================================================================'),
+      ...wrap('The script creator\'s own code: library bootstrap, key-UI configuration and any logic of theirs. Readable source, reconstructed like any script. The creator\'s protected program is NOT here (see the service loader below).').map(comment),
+    ],
+    loader: [
+      comment('==[ Junkie protected loader: service code, not the creator\'s program ]==========================='),
+      ...wrap(`Appended by Junkie. It ${protectedLoaderSentence(d)}. That program is held server-side behind the key, so it is not in this file: payload unavailable. Left exactly as shipped: not decoded, renamed, simplified or run, and the delivery route was not called.`).map(comment),
+    ],
+  };
+}
+
+// idempotent: the site pipeline prints, re-parses and recovers again, so labels from an earlier round come back as ordinary comments; the
+// labels are deterministic, so any comment whose text is one of them is the earlier label and is dropped before the new set goes in
+function labelRegions(ast, at, node) {
+  const c = regionComments(node);
+  const ours = new Set([...c.creator, ...c.loader].map((x) => x.text));
+  const strip = (list) => (list || []).filter((x) => !x.region && !(x.kind === 'line' && ours.has(x.text)));
+  node.comments = [...c.loader, ...strip(node.comments)];
+  if (at > 0 && ast.body[0]) ast.body[0].comments = [...c.creator, ...strip(ast.body[0].comments)];
 }

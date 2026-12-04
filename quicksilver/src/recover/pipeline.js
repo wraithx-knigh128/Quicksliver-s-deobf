@@ -65,6 +65,8 @@ import { recoverIronBrew, IronBrewError } from './ironbrew.js';
 import { unflattenVmify, envToGlobals, VmifyError } from './vmify.js';
 import { parseChunk } from '../sandbox/bytecode.js';
 import { runSource } from '../sandbox/sandbox.js';
+import * as sandboxValue from '../sandbox/value.js';
+import { peelLuraphV152, looksLikeV15CompressedOuter, setmetatableReturn } from './luraph-v152.js';
 import { decompile } from '../decompile/decompile.js';
 
 export const DEFAULT_OPTIONS = Object.freeze({
@@ -477,6 +479,33 @@ export function recover(source, userOptions = {}) {
       return { changed: 1, ...info, programInFile: false };
     });
     parsed = { ok: true, ast: run.ast };
+  }
+  // Luraph v15 (compressed builds): the outer wrapper range-decodes an encoded blob and loadstrings the result, which is the Luraph VM with the
+  // program's bytecode. The wrapper's own decoder runs in the no-network sandbox and is stopped at the load, so the VM is never run
+  // (src/recover/luraph-v152.js; decoder emulation only). Only the exact wrapper shape is accepted: a build without the compression layer is
+  // the VM itself, and running it would be running the protected program. The VM that comes out is not lifted; the verdict stays as it was.
+  if (options.sandbox && options.sandbox.enabled && detection.families.some((f) => f.id === 'luraph')) {
+    const gate = looksLikeV15CompressedOuter(source, parsed.ast);
+    if (gate.ok) {
+      run.step('luraph.outer', 'Remove Luraph v15\u2019s compression layer with the file\u2019s own decoder (sandbox; stopped at the load, the VM is not run)', (a) => {
+        const r = peelLuraphV152(source, { runSource, value: sandboxValue }, { timeMs: options.luraphOuterMs || 45000 });
+        if (!r.ok) return { skipped: r.blockers.join('; ') || 'nothing was decoded' };
+        const text = r.chunks.find((c) => c.kind === 'text');
+        if (!text) return { skipped: `the decoded chunk is ${r.chunks[0].kind}, not source` };
+        const inner = tryParse(text.text);
+        if (!inner.ok) return { skipped: `the decoded chunk does not parse: ${inner.error.message}` };
+        a.body = inner.ast.body;
+        a.features = inner.ast.features || a.features;
+        // what the layer held: in a real build the Luraph VM with the program as its bytecode, written in the same `return setmetatable({...})`
+        // shape as the wrapper (detection, which keys on the banner and the wrapper, may not name it)
+        const stillLuraph = !!setmetatableReturn(inner.ast) || detect(text.text, inner.ast).families.some((f) => f.id === 'luraph' && f.confidence >= 0.5);
+        const note = stillLuraph
+          ? 'The compression layer is removed. What it held is the Luraph v15 virtual machine with the program as its bytecode; that VM is not lifted to source here, so the program is still not readable.'
+          : 'The compression layer is removed; the decoded chunk is shown as it came out of the file\u2019s own decoder.';
+        return { changed: 1, innerBytes: text.len, wrapperBytes: source.length, innerIsVm: stillLuraph, lifted: false, note };
+      });
+      parsed = { ok: true, ast: run.ast };
+    }
   }
   // Voltfuscator: the constant pool is decoded by the file's own decoder in the sandbox, every value accepted only through the file's checksum
   // (src/recover/volt.js); the generic passes then work on the runtime with its strings in place

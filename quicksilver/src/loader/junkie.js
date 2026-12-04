@@ -72,6 +72,76 @@ const UI_LIBRARY_RE = /https?:\/\/cdn\.jnkie\.com\/([A-Za-z0-9._-]+\.lua)\b/i;
 const isSha256Lua = (name) => /^[0-9a-f]{64}\.lua$/i.test(name);
 export const ANTITAMPER_RE = /JNKIE Loader|tampering or debugging of protected scripts|global blacklist from JNKIE/i;
 
+// The protected loader's delivery request: `{ Url = "https://api.jnkie.com/api/v1/luascripts/delivery/<id>?…", Method = "POST", Body = <key> }`.
+const DELIVERY_URL_RE = /^https?:\/\/api\.jnkie\.com(\/api\/v1\/luascripts\/delivery\/)([0-9A-Za-z._-]{8,128})/i;
+
+/**
+ * What Junkie's appended protected loader (the `do ... end` block with the tamper warning) does, read from its own literals — without running
+ * or changing it. Used to label the service loader apart from the creator's code (OMEGA-NEXUS): the delivery route it calls, the HTTP method,
+ * and where the key it sends comes from. The script id is part of the file already; it is reported shortened, and the key value never appears.
+ * @param {object} node the Do statement
+ * @returns {{deliveryHost:string|null, deliveryPath:string|null, scriptId:string|null, method:string|null, keyFrom:string|null, kicks:boolean}}
+ */
+export function describeProtectedLoader(node) {
+  const out = { deliveryHost: null, deliveryPath: null, scriptId: null, method: null, keyFrom: null, kicks: false, followsLink: false, followsRedirect: false, runs: null };
+  if (!node) return out;
+  const field = (t, name) => (t.fields || []).find((f) => f.kind === 'named' && f.key === name);
+  walk(node, (n) => {
+    // the request table that names the delivery URL: its own Method is the method of that request (later requests have theirs)
+    if (n.type === 'Table' && Array.isArray(n.fields)) {
+      const url = field(n, 'Url');
+      const u = url ? STR(url.value) : null;
+      const m = u ? DELIVERY_URL_RE.exec(u) : null;
+      if (m && !out.deliveryPath) {
+        out.deliveryHost = DOWNLOAD_HOST; out.deliveryPath = m[1] + '<script id>'; out.scriptId = m[2].length > 16 ? `${m[2].slice(0, 12)}\u2026` : m[2];
+        const meth = field(n, 'Method'); if (meth && STR(meth.value)) out.method = STR(meth.value).toUpperCase();
+      }
+      // a second request whose Url is read from the previous response: `{ Url = x.Body, Method = "GET" }`
+      if (url && unparen(url.value).type === 'Index' && unparen(url.value).key && unparen(url.value).key.value === 'Body') out.followsLink = true;
+    }
+    if (n.type === 'Index' && n.key && n.key.type === 'String' && (n.key.value === 'Location' || n.key.value === 'location')) out.followsRedirect = true;
+    if (n.type === 'Index' && n.key && n.key.type === 'String' && n.key.value === 'SCRIPT_KEY') out.keyFrom = 'getgenv().SCRIPT_KEY';
+    if (n.type === 'MethodCall' && n.name === 'Kick') out.kicks = true;
+    if (n.type === 'Call' && n.fn && n.fn.type === 'Name' && (n.fn.name === 'loadstring' || n.fn.name === 'load')) out.runs = n.fn.name;
+    return undefined;
+  });
+  return out;
+}
+
+/** One sentence of what the protected loader does, from describeProtectedLoader (shared by the analysis and the output labels). */
+export function protectedLoaderSentence(d) {
+  const route = d.deliveryPath ? `${d.deliveryHost}${d.deliveryPath}${d.scriptId ? ` (script ${d.scriptId})` : ''}` : 'the service';
+  const parts = [];
+  parts.push(`${d.keyFrom ? `reads ${d.keyFrom} and ` : ''}${d.method === 'POST' ? 'POSTs it' : d.method ? `sends it (${d.method})` : 'sends it'} to ${route}`);
+  if (d.kicks) parts.push('a refused key kicks the player with the service\u2019s message');
+  if (d.followsLink) parts.push(`an accepted key answers with an https link it then GETs${d.followsRedirect ? ' (following a redirect)' : ''}`);
+  if (d.runs) parts.push(`the body it finally receives is run with ${d.runs}`);
+  return parts.join('; ');
+}
+
+/**
+ * Split a Junkie script's top-level statements into the creator's own code and the service's protected loader, by line. The creator's part is
+ * what they wrote (UI library bootstrap, key-UI configuration, any logic of their own); the protected loader is Junkie's delivery client, which
+ * fetches the creator's *program* from the service at run time — so the program itself is in neither region.
+ */
+function splitRegions(ast, source) {
+  if (!ast || !Array.isArray(ast.body)) return null;
+  const lastLine = source.split('\n').length;
+  let loaderAt = -1;
+  for (let i = ast.body.length - 1; i >= 0; i--) { const s = ast.body[i]; if (s && s.type === 'Do' && ANTITAMPER_RE.test(JSON.stringify(s))) { loaderAt = i; break; } }
+  const regions = [];
+  const creator = loaderAt < 0 ? ast.body : ast.body.slice(0, loaderAt);
+  if (creator.length) {
+    regions.push({ role: 'creator', from: creator[0].line || 1, to: loaderAt >= 0 ? Math.max(1, (ast.body[loaderAt].line || lastLine) - 1) : lastLine, statements: creator.length, what: 'The script creator’s own code (library bootstrap, key-UI configuration and any logic of theirs): readable source, reconstructed like any script.' });
+  }
+  if (loaderAt >= 0) {
+    const node = ast.body[loaderAt];
+    const d = describeProtectedLoader(node);
+    regions.push({ role: 'service-loader', from: node.line || null, to: lastLine, statements: 1, delivery: d, what: `Junkie’s protected loader: service code appended after the creator’s code, not the creator’s program. It ${protectedLoaderSentence(d)}. The program it fetches is held by the service behind the key and is not in this file.` });
+  }
+  return regions;
+}
+
 // Read the named string/number fields of a `{ Service = "x", Identifier = "y", ... }` table (the readable loader config). Values are the
 // loader's own configuration; per docs.jnkie.com these are not private credentials ("these values are not private API credentials").
 function tableConfig(node) {
@@ -274,6 +344,15 @@ export function analyzeJunkie(source) {
   if (uiLoader) notes.push('A UI loader loads a cdn.jnkie.com UI library and calls :LaunchJunkie{Service, Identifier, Provider} (public config, not credentials); the protected script is delivered at run time, not in the file.');
   if (antiTamper) notes.push('An appended do...end anti-tamper guard was identified by its JNKIE warning template. It is reported, not removed or bypassed: it reads getgenv().SCRIPT_KEY and uses the executor’s own HTTP/Kick, so disabling it is neither a reconstruction of the user’s program nor within scope.');
 
+  // loader code vs program logic (OMEGA-NEXUS): which lines are the creator's and which are the service's delivery client
+  let regions = null;
+  try { regions = splitRegions(ast, source); } catch { regions = null; }
+  const program = antiTamper
+    ? { inFile: false, reason: 'The creator’s program is delivered at run time by Junkie’s protected loader from the service, after it sends the user’s key; the service withholds it from anyone without one. It is not in this file and is not fetched here (that would mean sending a key to the delivery endpoint).' }
+    : targets.length
+      ? { inFile: false, reason: 'The program is the published script behind the public download token; it is retrievable through the documented public route when you ask.' }
+      : null;
+
   return {
     ok: true,
     service: 'Junkie (jnkie.com) key system',
@@ -284,6 +363,8 @@ export function analyzeJunkie(source) {
     docs: headerDocs(source),
     gated,
     antiTamper,
+    regions,
+    program,
     references,
     secretsRedacted: secrets.length,
     targets,
