@@ -12,7 +12,11 @@ contacted: `fetchAttempts` is 0 on both samples. The only code run was Luraph's 
    machine-made, the pass renamed every local, including the readable parameters the author wrote. With nothing better to call them, they
    became `param`, `param1`, and so on. Now a name the author wrote is kept. A machine-made parameter is named from evidence in the program:
    the API argument it is passed as, the property it is assigned to, the fact that it is called, or the signal its function is connected to.
-   It stays `param` only when the program says nothing about it. Over the whole corpus: (pending: final measurement run in progress).
+   It stays `param` only when the program says nothing about it. Over the whole corpus (1,230 fixtures):
+   - placeholder parameters fall from 3,675 to 3,346;
+   - the author's names kept rise from 8,426 to 8,564;
+   - no author name is lost in any file;
+   - no outcome changes.
 2. **Junkie: the creator's code and the service's loader are now labelled apart, and the creator's program is reported as unavailable.**
    The output marks the creator's code and Junkie's protected loader as separate regions. It describes the loader's delivery route from its
    own literals, without calling it. The report headline now says "THE PROGRAM IS NOT IN THIS FILE" (it used to say "MOSTLY RECOVERED").
@@ -105,16 +109,37 @@ Corpus examples, each with input, before and after:
 
 ### 1.5 Measured over the corpus
 
-`tests/corpus/obfuscated`: (pending: final measurement run in progress) files run through the site pipeline (`recoverSource`, NEXUS on, sandbox on) at `1818164` and now. The
-originals in `tests/corpus/originals` give the author's real names.
+`tests/corpus/obfuscated`: 1,230 files run through the site pipeline (`recoverSource`, NEXUS on, sandbox on) at `1818164` and now. The
+originals in `tests/corpus/originals` give the author's real names. The script is `scan3.mjs` in the session scratchpad; it only reads
+`recoverSource` output.
 
-(pending: final measurement run in progress)
+| Measure (whole corpus) | `1818164` | Now | |
+|---|---|---|---|
+| parameters named `param` / `paramN` | 3,675 | **3,346** | −329 (−9%) |
+| the author's names in the output (distinct names per file that the original declares) | 8,426 | **8,564** | +138 |
+| files where an author name present before is now gone | — | **0** | |
+| local functions named as signal handlers (`onHeartbeat`, …) | 0 | 7 | |
+| obfuscator-made names kept (in the input, not in the original) | 1,264 | 1,430 | +166, see below |
+| outcome changes | — | 0 | |
+| crashes / unparsable output | 0 / 0 | 0 / 0 | 71 files give no output in both runs (unchanged) |
+| files better / worse (placeholders + obfuscator names kept) | — | 127 / 26 | |
+
+The 166 additional obfuscator-made names kept are:
+- 143 in Clyde's VM builds. These are the names Clyde's own interpreter code uses (`slot`, `box`, `target`, `val`, `_idx`). That code is
+  left in the output because the VM is not lifted, and its names are real words written by Clyde's author. Before, they were overwritten
+  with `param`, which is why those 7 files also show 8 fewer placeholders each.
+- 14 in Hercules and its mixed chains: the word `dummy`, which Hercules writes for its junk code, and `mmhoymifacip`, one random name that
+  passes every test.
+- 9 in Obscura's lightweight and level-1 modes: too few `_` names for the scheme rule (KNOWN-ISSUES #132).
+
+Every one of the 26 "worse" files is in those three groups.
 
 ### 1.6 What still becomes `param`, and why that is correct
 
 Where the obfuscator destroyed the name and the program never passes the value anywhere that says what it is, nothing in the file can
-recover the name. `param` is then the honest placeholder. Any other word would be invented. That is the remaining `param` count above, and
-most of it is Obscura, Prometheus and VM-lifted output whose originals the obfuscators discarded.
+recover the name. `param` is then the honest placeholder. Any other word would be invented. That is the remaining 3,346. The largest
+groups are Obscura 1.1.0 (500), Prometheus (459), Clyde (291), IronBrew 2 (249), Zartha (238) and AzureVM (215): outputs whose names the
+obfuscator discarded, mostly VM-lifted.
 
 ## 2. Junkie: loader code vs program logic
 
