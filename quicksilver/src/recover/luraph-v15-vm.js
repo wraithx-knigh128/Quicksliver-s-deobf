@@ -32,6 +32,7 @@
 // graph) is reported in `blockers` and the function is marked incomplete in the output; nothing is invented to fill the gap.
 
 import { structure, CfgError } from '../decompile/cfg.js';
+import { parse as parseLua } from '../core/parser.js';
 
 // ---- small AST helpers ----------------------------------------------------------------------------------------------------------------
 
@@ -68,6 +69,14 @@ class Sym { constructor(e, multi = false) { this.e = e; this.multi = multi; } }
 class RegFile { constructor(fn) { this.fn = fn; } }
 /** The program counter after a two-way handler: `cond and a or b`. */
 class Choice { constructor(cond, a, b) { this.cond = cond; this.a = a; this.b = b; } }
+/** `coroutine.wrap(o.Ov)`: the VM's generic-for runner; `start` holds the iterator triple once it is started. */
+class CoIter { constructor(fn) { this.fn = fn; this.start = null; } }
+/** Written once at the top of a lifted program that has a generic for: the VM's own iteration mechanism, as Lua. */
+const FOR_HELPER = `local function LURAPH_FOR(f, s, c)
+\treturn coroutine.wrap(function()
+\t\tfor k, v in f, s, c do coroutine.yield(true, k, v) end
+\tend)
+end`;
 /** The function environment table (globals). */
 class EnvTable {}
 /** `...` of the lifted function. */
@@ -301,6 +310,7 @@ export class LuraphV15Lifter {
   liftProgram() {
     const main = this.newFunc(this.cap.main, 0);
     const body = this.liftFunc(main);
+    if (this.usesFor) body.unshift(...parseLua(FOR_HELPER, { dialect: 'luau' }).body);
     return { type: 'Chunk', body, endComments: [], features: {} };
   }
 
@@ -310,6 +320,43 @@ export class LuraphV15Lifter {
     this.funcs.push(F);
     this.stats.functions++;
     return F;
+  }
+
+  /**
+   * Interpreter variables that a handler steps by themselves (`B += n`, `B = B - n`): the numeric-for counter, which the generic for
+   * reuses for its iterator. They carry program state from one instruction to the next, so they are written out as program variables
+   * and never folded to a constant (that would unroll or cut the loop).
+   */
+  loopVarsOf(F) {
+    const cache = this.loopVarCache || (this.loopVarCache = new Map());
+    if (cache.has(F.node)) return cache.get(F.node);
+    const out = new Set();
+    const varOf = (x) => (x && x.type === 'Name' ? F.info.varOf.get(x) : null);
+    const refs = (value, v) => { let r = false; JSON.stringify(value, (k, x) => { if (x && x.type === 'Name' && F.info.varOf.get(x) === v) r = true; return x; }); return r; };
+    // a variable steps itself (`B += n`, `B = B - n`) before anything on that path assigns it: it carries state between instructions.
+    // A handler's scratch variable is assigned first (`X = p[h] + 1 ... X = X + 1`) and is not.
+    const block = (stmts, assigned) => {
+      const seen = new Set(assigned);
+      for (const st of stmts || []) {
+        if (!st || typeof st !== 'object') continue;
+        if (st.type === 'CompoundAssign' && /^[+-]$/.test(st.op)) { const v = varOf(st.target); if (v && !seen.has(v)) out.add(v); }
+        if (st.type === 'Assign' && st.targets.length === 1 && st.values.length === 1 && st.values[0].type === 'Binary' && /^[+-]$/.test(st.values[0].op)) {
+          const v = varOf(st.targets[0]); if (v && !seen.has(v) && refs(st.values[0], v)) out.add(v);
+        }
+        // nested blocks see what was assigned before them
+        for (const k of ['body', 'orelse']) if (Array.isArray(st[k])) block(st[k], seen);
+        if (Array.isArray(st.clauses)) for (const c of st.clauses) block(c.body, seen);
+        if (st.type === 'Assign') for (const t of st.targets) { const v = varOf(t); if (v) seen.add(v); }
+        if (st.type === 'CompoundAssign') { const v = varOf(st.target); if (v) seen.add(v); }
+        if (st.type === 'Local') for (const n of st.names || []) { const v = varOf(typeof n === 'string' ? null : n); if (v) seen.add(v); }
+      }
+    };
+    block(F.node.body, new Set());
+    // the dispatch counter steps itself too; it is not program state
+    for (const li of F.loops ? F.loops.values() : []) out.delete(li.pcVar);
+    cache.set(F.node, out);
+    if (this.opts.debugLoopVars) this.opts.debugLoopVars([...out].map((v) => v.name));
+    return out;
   }
 
   /** Lift one function to a statement list (its body). */
@@ -420,6 +467,10 @@ export class LuraphV15Lifter {
     }
   }
 
+  /** The operand fields of one instruction slot, in every instruction array. */
+  readSlot(F, pc) { this.isProtoArray(F, null); return [...F.protoArrays].map((t) => t.get(pc)); }
+  writeSlot(F, pc, vals) { [...F.protoArrays].forEach((t, i) => { if (t.get(pc) !== vals[i]) t.set(pc, vals[i]); }); }
+
   /**
    * A restorable copy of everything the function's dispatch can change in place: every table, buffer and upvalue cell reachable from
    * its upvalues (the instruction arrays, the constant views and their caches, the decoder's buffer and state), not the globals.
@@ -492,7 +543,7 @@ export class LuraphV15Lifter {
     };
     defsIn(r.ir);
     let k = key;
-    for (let depth = 0; depth < 16; depth++) {
+    for (let depth = 0; depth < 96; depth++) {
       k = predOf.get(k);
       if (k === undefined || !irOf.has(k)) break;
       defsIn(irOf.get(k));
@@ -530,6 +581,7 @@ export class LuraphV15Lifter {
     const irOf = new Map();      // key -> statements of its latest evaluation
     const predOf = new Map();    // key -> the predecessor it was first reached from
     const perPc = new Map();     // loop:pc -> number of distinct keys
+    const contentAt = new Map(); // key -> instruction fields at its latest evaluation
     const keyOf = (x, env) => { const k = this.nodeKey(F, x.li, x.pc, env.regConst); nodeOf.set(k, x); return k; };
     let n = 0;
     while (queue.length) {
@@ -541,6 +593,9 @@ export class LuraphV15Lifter {
       if (this.opts && this.opts.debugDiscovery && n % 50000 === 0) this.opts.debugDiscovery(F, n, entry, nodeOf, queue.length);
       const st = entry.get(key);
       const envIn = new Map(st.env); envIn.regConst = new Map(st.rc);
+      // the instruction as this evaluation finds it: emission re-runs the node on exactly this content, whatever later
+      // instructions did to the slot (the format re-encrypts and rewrites code in place)
+      contentAt.set(key, this.readSlot(F, nodeOf.get(key).pc));
       let r;
       try { r = this.stepInstr(F, nodeOf.get(key), envIn, { discover: true }); } catch (e) {
         // an evaluation with the entry constants known so far can fail where the fixed point would not (a register still holding the
@@ -550,6 +605,11 @@ export class LuraphV15Lifter {
       }
       deferred.delete(key);
       irOf.set(key, r.ir);
+      if (r.term && r.term.kind === 'unknown') {
+        this.noteControlRegs(F, key, r, irOf, predOf, entry);
+        const e = new LiftError(r.term.message); e.located = true;
+        deferred.set(key, e); succ.set(key, []); continue;
+      }
       if (r.term && r.term.kind === 'branch') this.noteControlRegs(F, key, r, irOf, predOf, entry);
       const keys = r.succ.map((x) => keyOf(x, r.env));
       succ.set(key, keys);
@@ -580,11 +640,18 @@ export class LuraphV15Lifter {
     // predecessors from the final graph (only nodes reachable from the entry)
     const reach = new Set([k0]); const stack = [k0]; const order = [];
     while (stack.length) { const k = stack.pop(); order.push(k); for (const s of succ.get(k) || []) if (!reach.has(s)) { reach.add(s); stack.push(s); } }
-    for (const [k, e] of deferred) if (reach.has(k)) throw e;
+    // what is still unknown at the fixed point is written out as a stop: the lifted program raises an error there rather than
+    // continuing somewhere invented, and the function is reported incomplete with the reason
+    const stops = new Map();
+    for (const [k, e] of deferred) if (reach.has(k)) {
+      if (e.decoder || /next program counter is not known|calls|a register|handler/.test(e.message)) stops.set(k, e.message);
+      else throw e;
+    }
+    if (stops.size > 64) throw deferred.get([...stops.keys()][0]);
     const preds = new Map();
     for (const k of reach) for (const s of succ.get(k) || []) { if (!preds.has(s)) preds.set(s, new Set()); preds.get(s).add(k); }
     // leaders: the entry, every node with more or less than one predecessor, every successor of a branch
-    const leaders = new Set([k0]);
+    const leaders = new Set([k0, ...stops.keys()]);
     for (const key of order) {
       const p = preds.get(key);
       if (!p || p.size !== 1) leaders.add(key);
@@ -595,12 +662,19 @@ export class LuraphV15Lifter {
     const blocks = new Map();
     for (const lead of leaders) {
       if (!succ.has(lead)) continue;
+      if (stops.has(lead)) {
+        const why = stops.get(lead).replace(/^function \d+, /, '');
+        F.incomplete.push(`not recovered: ${why}`);
+        blocks.set(lead, { stmts: [{ type: 'CallStmt', call: N.call(N.name('error'), [N.str(`LURAPH_UNRECOVERED: ${why}`)]) }], term: { kind: 'return', values: [] } });
+        continue;
+      }
       const stmts = [];
       let key = lead;
       const st = entry.get(lead);
       let env = new Map(st.env); env.regConst = new Map(st.rc);
       for (let guard = 0; ; guard++) {
         if (guard > 200000) fail('a basic block does not end');
+        if (contentAt.has(key)) this.writeSlot(F, nodeOf.get(key).pc, contentAt.get(key));
         const r = this.stepInstr(F, nodeOf.get(key), env, { discover: false });
         stmts.push(...r.ir);
         const keys = r.succ.map((x) => this.nodeKey(F, x.li, x.pc, r.env.regConst));
@@ -663,6 +737,7 @@ export class LuraphV15Lifter {
           le.decoder = true; e = le;
         }
         if (e instanceof LiftError && !e.located) { e.located = true; e.message = `function ${F.id}, mode ${li.idx}, instruction ${pc}: ${e.message}`; }
+        if (e instanceof LiftError && e.sym && discover) return { succ: [], env, ir: ctx.ir, term: { kind: 'unknown', cond: e.sym, message: e.message } };
         if (e instanceof ReturnSig) term = { kind: 'return', values: e.values.map((v) => this.expr(v, F)) };
         else if (e instanceof BreakSig) {
           // left the dispatch loop: a change of dispatch mode, or the end of the function
@@ -694,7 +769,11 @@ export class LuraphV15Lifter {
         if (nx.a === nx.b) return { succ: [{ li: nli, pc: nx.a }], env, ir: ctx.ir, term: null };
         return { succ: [{ li: nli, pc: nx.a }, { li: nli, pc: nx.b }], env, ir: ctx.ir, term: { kind: 'branch', cond: nx.cond, t: null, f: null } };
       }
-      fail(`instruction ${pc}: the next program counter is not known (${describe(nx)})`);
+      const msg = `function ${F.id}, mode ${li.idx}, instruction ${pc}: the next program counter is not known (${describe(nx)})`;
+      // in discovery an unknown target is a question for the control-register slice (an encrypted jump `h = D[k ~ m]` whose operands
+      // were merged away); it stands as an error only if it is still unknown at the fixed point
+      if (discover && nx instanceof Sym) return { succ: [], env, ir: ctx.ir, term: { kind: 'unknown', cond: nx, message: msg } };
+      fail(msg);
     }
   }
 
@@ -1073,13 +1152,19 @@ export class LuraphV15Lifter {
       const t = ctx.F.temp();
       ctx.ir.push(N.assign([N.name(t)], [val.e]));
       val = new Sym(N.name(t));
-    } else if (val instanceof Sym && val.e.type === 'Name' && /^r\d+_\d+$/.test(val.e.name)) {
+    } else if (val instanceof Sym && val.e.type === 'Name' && /^(r\d+_\d+|L\d+_\w+)$/.test(val.e.name)) {
       // a register read held in an interpreter variable: snapshot it, the register may change before the variable is read
       const t = ctx.F.temp();
       ctx.ir.push(N.assign([N.name(t)], [val.e]));
       val = new Sym(N.name(t));
     }
     env.set(v, val);
+  }
+
+  isLoopVar(F, v, ctx) {
+    if (!ctx.pcVar) return false;            // only inside a dispatch loop (not the prologue)
+    if (!F.loopVars) F.loopVars = this.loopVarsOf(F);
+    return F.loopVars.has(v);
   }
 
   assignTo(tg, val, env, ctx) {
@@ -1089,6 +1174,19 @@ export class LuraphV15Lifter {
       const v = this.varOf(F, t);
       if (v.kind === 'global') fail(`a handler assigns the global '${t.name}'`);
       if (v === ctx.pcVar) { env.set(v, val); return; }
+      if (this.isLoopVar(F, v, ctx)) {
+        const name = `L${F.id}_${v.name}`;
+        F.locals.add(name);
+        let e;
+        if (val instanceof CoIter) {
+          if (!val.start) fail('a generic for runner is stored before it is started');
+          this.usesFor = true;
+          e = N.call(N.name('LURAPH_FOR'), val.start.map((x) => this.expr(x, F)));
+        } else e = this.expr(val, F);
+        if (!(e.type === 'Name' && e.name === name)) ctx.ir.push(N.assign([N.name(name)], [e]));
+        env.set(v, new Sym(N.name(name)));
+        return;
+      }
       if (!env.has(v) && !this.isUpvalueOf(F, v)) env.set(v, undefined);
       this.bindLocal(v, val, env, ctx);
       return;
@@ -1135,6 +1233,10 @@ export class LuraphV15Lifter {
     }
     if (obj instanceof this.V.LuaTable) {
       if (key instanceof Sym) fail('a VM table written at a key known only at run time');
+      if (this.isProtoArray(F, obj) && !isPlain(val)) {
+        // an instruction decrypted with a key known only at run time (a key register merged away on this path)
+        const e = new LiftError('an instruction is decrypted with a key known only at run time'); e.sym = val instanceof Sym ? val : null; throw e;
+      }
       if (this.isProtoArray(F, obj)) { ctx.mutated = true; if (this.opts.debugWrite) this.opts.debugWrite(F, ctx, obj, key, val); }
       obj.set(key, val);
       return;
@@ -1294,7 +1396,7 @@ export class LuraphV15Lifter {
               for (const x of (Array.isArray(r) ? r : [r])) t.set(pos++, x);
               continue;
             }
-            t.set(pos++, this.eval(f.value, env, ctx));
+            t.set(pos++, this.snapshotMutable(this.eval(f.value, env, ctx), ctx));
           } else {
             const k = f.kind === 'named' ? f.key : this.eval(f.key, env, ctx);
             if (k instanceof Sym) fail('a handler builds a table with a key known only at run time');
@@ -1393,8 +1495,16 @@ export class LuraphV15Lifter {
         const r = this.sb.callValue(this.m, fn, args.map((a) => (a instanceof FreshTable ? a.t : a)), '');
         return multi ? r : r[0];
       }
-      if (name === 'coroutine.wrap' || name === 'coroutine.create') fail('a handler starts a coroutine (VM-level iteration)');
+      if (name === 'coroutine.wrap' && args[0] instanceof V.LuaFunction && this.isForRunner(args[0])) return new CoIter(args[0]);
+      if (name === 'coroutine.wrap' || name === 'coroutine.create') fail('a handler starts a coroutine other than the generic-for runner');
       return new Sym(N.call(dottedName(name), args.map((a) => this.expr(a, F))), multi);
+    }
+    if (fn instanceof CoIter) {
+      // the first call hands the runner its iterator triple (after the VM object); it yields nothing yet
+      if (fn.start) fail('a generic for runner is resumed before it is stored');
+      fn.start = args.slice(1, 4).map((x) => this.snapshotMutable(x, ctx));
+      while (fn.start.length < 3) fn.start.push(undefined);
+      return multi ? [] : undefined;
     }
     if (fn instanceof V.LuaFunction) {
       // the CLOSURE handler calls a child's interpreter maker
@@ -1411,6 +1521,27 @@ export class LuraphV15Lifter {
       return new Sym(call, multi);
     }
     fail(`a handler calls ${describe(fn)}`);
+  }
+
+  /** `function(o, f, s, c) local y = o[..]; y(); for k, v in f, s, c do y(true, k, v) end end`: the VM's generic-for runner. */
+  isForRunner(fn) {
+    const node = fn.proto && fn.proto.node;
+    if (!node || !node.body) return false;
+    const params = (node.params || []).map((p) => (typeof p === 'string' ? p : p.name));
+    if (params.length !== 4) return false;
+    const gf = node.body.find((x) => x.type === 'GenFor');
+    if (!gf || gf.exprs.length !== 3) return false;
+    return gf.exprs.every((e, i) => e.type === 'Name' && e.name === params[i + 1]);
+  }
+
+  /** A program variable that later handlers overwrite (a loop variable): held in a handler table, it is copied first. */
+  snapshotMutable(v, ctx) {
+    if (v instanceof Sym && v.e.type === 'Name' && /^L\d+_\w+$/.test(v.e.name)) {
+      const t = ctx.F.temp();
+      ctx.ir.push(N.assign([N.name(t)], [v.e]));
+      return new Sym(N.name(t));
+    }
+    return v;
   }
 
   specialNative(name, args, ctx, multi) {
