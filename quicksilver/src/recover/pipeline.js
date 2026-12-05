@@ -423,6 +423,7 @@ export function recover(source, userOptions = {}) {
   const t0 = now();
   source = stripReport(source);      // a result of ours that is recovered again: its report is replaced, not repeated
   let parsed = tryParse(source);
+  let luraphLifted = false;   // set by the luraph.vm step
   let zarthaRepair = 0;
   if (!parsed.ok) {
     const mended = repairZarthaSource(source);
@@ -489,6 +490,7 @@ export function recover(source, userOptions = {}) {
   if (options.sandbox && options.sandbox.enabled && detection.families.some((f) => f.id === 'luraph')) {
     const gate = looksLikeV15CompressedOuter(source, parsed.ast);
     let innerIsVm = false;
+    luraphLifted = false;
     if (gate.ok) {
       run.step('luraph.outer', 'Remove Luraph v15\u2019s compression layer with the file\u2019s own decoder (sandbox; stopped at the load, the VM is not run)', (a) => {
         const r = peelLuraphV152(source, { runSource, value: sandboxValue }, { timeMs: options.luraphOuterMs || 45000 });
@@ -503,7 +505,7 @@ export function recover(source, userOptions = {}) {
         // shape as the wrapper (detection, which keys on the banner and the wrapper, may not name it)
         const stillLuraph = !!setmetatableReturn(inner.ast) || detect(text.text, inner.ast).families.some((f) => f.id === 'luraph' && f.confidence >= 0.5);
         const note = stillLuraph
-          ? 'The compression layer is removed. What it held is the Luraph v15 virtual machine with the program as its bytecode; that VM is not lifted to source here, so the program is still not readable.'
+          ? `The compression layer is removed. What it held is the Luraph v15 virtual machine with the program as its bytecode; ${options.luraphVm !== false ? 'the next step (luraph.vm) lifts that VM to Lua as far as it can be read without running the program' : 'that VM is not lifted to source in this run, so the program is still not readable'}.`
           : 'The compression layer is removed; the decoded chunk is shown as it came out of the file\u2019s own decoder.';
         innerIsVm = stillLuraph;
         return { changed: 1, innerBytes: text.len, wrapperBytes: source.length, innerIsVm: stillLuraph, lifted: false, note };
@@ -526,6 +528,7 @@ export function recover(source, userOptions = {}) {
         if (!lifted.ok) return { skipped: `the lifted code does not parse: ${lifted.error.message}` };
         a.body = lifted.ast.body;
         a.features = lifted.ast.features || a.features;
+        luraphLifted = true;
         return {
           changed: r.stats.instructions || 1,
           functions: r.functions,
@@ -567,7 +570,8 @@ export function recover(source, userOptions = {}) {
   }
   let unusedAtStart = snapshotUnused(parsed.ast);
 
-  let decompiled = false;
+  // lifted VM code goes through the same clean-up as decompiled code (dead stores, copies, temporaries, loop forms)
+  let decompiled = luraphLifted;
   let vmified = false;
   let vmTried = false;
   let vmLifted = false;

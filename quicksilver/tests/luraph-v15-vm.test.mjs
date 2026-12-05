@@ -13,6 +13,7 @@ import { print } from '../src/core/printer.js';
 import { structure } from '../src/decompile/cfg.js';
 import { scopeLocals, spillLocals, maxNestedLocals } from '../src/recover/scope-locals.js';
 import { collapseMultiEntry, liftLuraphV15 } from '../src/recover/luraph-v15-vm.js';
+import { foldPass } from '../src/passes/fold.js';
 
 const own = (n) => /^t0_\d+$/.test(n);
 
@@ -68,6 +69,14 @@ test('collapseMultiEntry: a cycle entered at two blocks becomes one local dispat
   assert.match(text, /state0_1 == 1/);
   assert.match(text, /a\(\)/); assert.match(text, /b\(\)/); assert.match(text, /x\(\)/);
   parse(text);
+});
+
+test('fold: a pure call statement that folds to a constant is removed, not left as a bare constant (lifted VM code has many)', () => {
+  const ast = parse('tonumber(0.02644301172572283)\ntostring(1)\nprint(tonumber("3"))');
+  foldPass(ast);
+  const text = print(ast);
+  parse(text);
+  assert.equal(text.trim(), 'print(3)');
 });
 
 const SAMPLE = new URL('../local/test8b/message-7.lua', import.meta.url);

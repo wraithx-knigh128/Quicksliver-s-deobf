@@ -92,6 +92,9 @@ export function foldPass(chunk, ctx = {}) {
       stmt(s) {
         // `for i = a, b, 1 do` is `for i = a, b do`: the step defaults to 1
         if (s.type === 'NumFor' && s.step && s.step.type === 'Number' && s.step.value === 1) { s.step = null; changed++; }
+        // a call statement whose call folded to a constant (`tonumber(0.5)` on its own) was a pure call whose result nobody used: it has
+        // no effect, and a bare constant is not a statement
+        if (s.type === 'CallStmt' && s.call.type !== 'Call' && s.call.type !== 'MethodCall') { changed++; return null; }
         return undefined;
       },
       expr(e) {
