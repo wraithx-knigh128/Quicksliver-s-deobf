@@ -54,7 +54,7 @@ export class Machine {
     this.output = [];
     this.outputBytes = 0;
     this.loads = [];           // payloads passed to load/loadstring
-    this.hooks = { onLoad: null };
+    this.hooks = { onLoad: null, onEnter: null };   // onEnter(fn, args): called before a Lua function's body runs; may throw SandboxLimit('halt')
     this.clock = 0;
     this.lastTick = 0;
     // Numbers are doubles (Lua 5.1 / Luau). `numMode` opts in to two refinements, used by decoder evaluation only:
@@ -425,7 +425,7 @@ export class Compiler {
       if (!fc.parent) throw new Error(`internal: unresolved variable ${v.name}`);
       const outer = this.locate(v, fc.parent);
       idx = fc.upvals.length;
-      fc.upvals.push(outer.kind === 'local' ? { fromLocal: true, ref: outer.slot } : { fromLocal: false, ref: outer.index });
+      fc.upvals.push(outer.kind === 'local' ? { var: v, fromLocal: true, ref: outer.slot } : { var: v, fromLocal: false, ref: outer.index });
       fc.upIndex.set(v, idx);
     }
     return { kind: 'up', index: idx };
@@ -467,9 +467,10 @@ export class Compiler {
     const hasVararg = !!node.vararg;
     const nslots = fc.nslots;
     return {
-      name, line: node.line || 0, nparams, hasVararg, upvals: fc.upvals,
+      name, line: node.line || 0, nparams, hasVararg, upvals: fc.upvals, node, info: this.info,
       call(machine, fn, args) {
         machine.tick();
+        if (machine.hooks.onEnter !== null) machine.hooks.onEnter(fn, args);
         if (++machine.depth > machine.maxDepth) { machine.depth--; throw machine.error('stack overflow'); }
         try {
           const f = new Frame(nslots, fn.upvals, fn.env);
