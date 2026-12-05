@@ -533,10 +533,15 @@ export function recover(source, userOptions = {}) {
           decrypted: r.stats.decrypted,
           constants: r.stats.constants,
           dispatchLoops: r.stats.dispatchLoops || 0,
-          unrecovered: incomplete.filter((x) => /^function \d+: not recovered|not recovered:/.test(x)).length,
+          closures: r.stats.closures || 0,
+          closuresUnrecovered: r.stats.closuresUnrecovered || 0,
+          stops: r.stats.stops || 0,
+          reached: r.stats.pcsReached || 0,
+          codeLength: r.stats.codeLength || 0,
+          unrecovered: r.stats.stops || 0,
           incomplete: incomplete.slice(0, 40),
           incompleteCount: incomplete.length,
-          note: 'The VM\u2019s main function is lifted; functions the program creates at run time (closures) are not yet lifted, and places whose next instruction or decryption key depends on program data are marked, not guessed.',
+          note: `${r.functions} function(s) lifted (the VM\u2019s main function and the closures it creates); ${r.stats.pcsReached || 0} of ${r.stats.codeLength || 0} instructions reached. Places whose next instruction or decryption key is computed from program data at run time (in Luraph v15 these follow its environment checks) are written as LURAPH_UNRECOVERED errors, not guessed; the code behind them is not recovered.`,
         };
       });
       parsed = { ok: true, ast: run.ast };

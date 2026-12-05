@@ -257,6 +257,8 @@ export class LuraphV15Lifter {
     this.debugKeys = opts.debugKeys || null;
     this.opts = opts;
     this.stateN = 0;
+    this.closureSerial = 0;
+    this.pendingClosures = new Map();
     this.funcs = [];
     this.stats = { instructions: 0, decrypted: 0, regions: 0, functions: 0, constants: 0 };
     this.nativeNames = new Map();     // NativeFunction -> global path, from the sandbox's own globals
@@ -665,6 +667,14 @@ export class LuraphV15Lifter {
     if (stops.size > Math.max(64, reach.size / 20)) throw deferred.get([...stops.keys()][0]);
     const preds = new Map();
     for (const k of reach) for (const s of succ.get(k) || []) { if (!preds.has(s)) preds.set(s, new Set()); preds.get(s).add(k); }
+    // coverage: distinct instructions reached against the function's instruction count
+    {
+      const pcs = new Set([...reach].map((k) => nodeOf.get(k).pc));
+      const len = F.codeLen || Math.max(0, ...[...(F.protoArrays || [])].map((t) => t.arr.length));
+      this.stats.pcsReached = (this.stats.pcsReached || 0) + pcs.size;
+      this.stats.codeLength = (this.stats.codeLength || 0) + len;
+      this.stats.stops = (this.stats.stops || 0) + stops.size;
+    }
     // leaders: the entry, every node with more or less than one predecessor, every successor of a branch
     const leaders = new Set([k0, ...stops.keys()]);
     for (const key of order) {
@@ -737,6 +747,7 @@ export class LuraphV15Lifter {
       body = flatFallback(blocks, k0);
     }
     this.stats.blocks = (this.stats.blocks || 0) + blocks.size;
+    this.fillClosures(F, body);
     // each register and temporary is declared in the innermost block that holds all its uses where that is safe (Lua allows 200
     // active locals per function); the rest at the head of the function
     const own = new RegExp(`^(?:(?:r|t|state)${F.id}_\\d+|L${F.id}_\\w+)$`);
@@ -1642,11 +1653,67 @@ export class LuraphV15Lifter {
     return !!(last && last.type === 'Return' && last.values.length === 1 && last.values[0].type === 'Func' && this.cap.isInterpreter(last.values[0]));
   }
 
+  /**
+   * The functions this one creates: each closure site found in discovery is lifted now, with the interpreter closure the file's own maker
+   * builds for it (closure creation only; none of its instructions runs). A child that cannot be lifted is written as a function that
+   * raises LURAPH_UNRECOVERED with the reason, and reported; its body is never invented.
+   */
+  fillClosures(F, body) {
+    const sites = [];
+    const seen = new Set();
+    const walk = (n) => {
+      if (!n || typeof n !== 'object' || seen.has(n)) return;
+      seen.add(n);
+      if (Array.isArray(n)) { for (const x of n) walk(x); return; }
+      if (n.type === 'Func' && n.luraphPending) sites.push(n);
+      for (const k in n) if (k !== 'type' && n[k] && typeof n[k] === 'object') walk(n[k]);
+    };
+    walk(body);
+    const done = new Map();
+    for (const site of sites) {
+      const id = site.luraphPending; delete site.luraphPending;
+      if (!done.has(id)) done.set(id, this.liftChild(F, this.pendingClosures.get(id)));
+      site.body = structuredClone(done.get(id));
+    }
+    this.stats.closures = (this.stats.closures || 0) + done.size;
+  }
+
+  liftChild(F, p) {
+    const unrecovered = (why) => {
+      F.incomplete.push(`a function it creates was not lifted: ${why}`);
+      this.stats.closuresUnrecovered = (this.stats.closuresUnrecovered || 0) + 1;
+      return [{ type: 'CallStmt', call: N.call(N.name('error'), [N.str(`LURAPH_UNRECOVERED: function not lifted: ${why}`)]) }];
+    };
+    if (!p) return unrecovered('its closure site was not recorded');
+    if (F.depth >= 24) return unrecovered('functions nested more than 24 deep');
+    let child;
+    try {
+      const r = this.sb.callValue(this.m, p.maker, p.real.map((a) => (a instanceof Sym ? undefined : a)), '');
+      child = r[0];
+    } catch (e) {
+      if (e instanceof this.V.LuaError || e instanceof this.V.SandboxLimit) return unrecovered(`its maker raised (${e instanceof this.V.LuaError ? String(e.value).slice(0, 120) : e.kind})`);
+      throw e;
+    }
+    if (!(child instanceof this.V.LuaFunction)) return unrecovered('its maker did not return a function');
+    const CF = this.newFunc(child, F.depth + 1);
+    CF.parent = F;
+    try { return this.liftFunc(CF); } catch (e) {
+      if (e instanceof LiftError) return unrecovered(e.message.replace(/^function \d+, /, ''));
+      if (e instanceof this.V.SandboxLimit || e instanceof this.V.LuaError) return unrecovered(`the file's decoder stopped (${e.kind || 'error'})`);
+      throw e;
+    }
+  }
+
   makeClosure(maker, args, ctx) {
     const F = ctx.F;
     // during discovery a closure is only a value; its function is lifted once, when the parent is emitted (every decryption step of the
     // parent has been carried out by then)
-    if (ctx.discover) return new Sym({ type: 'Func', params: [], vararg: true, body: [], isMethod: false });
+    if (ctx.discover) {
+      // recorded with the maker and its arguments; the child is lifted after the parent's graph is final (fillClosures)
+      const id = ++this.closureSerial;
+      this.pendingClosures.set(id, { maker, real: args.map((a) => (a instanceof FreshTable ? a.t : a)) });
+      return new Sym({ type: 'Func', params: [], vararg: true, body: [], isMethod: false, luraphPending: id });
+    }
     // the upvalue list argument: the table holding capture boxes
     const real = args.map((a) => (a instanceof FreshTable ? a.t : a));
     // build the child's interpreter closure with the file's own maker (closure creation only; no instruction runs)

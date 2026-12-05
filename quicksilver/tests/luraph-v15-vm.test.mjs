@@ -71,13 +71,15 @@ test('collapseMultiEntry: a cycle entered at two blocks becomes one local dispat
 });
 
 const SAMPLE = new URL('../local/test8b/message-7.lua', import.meta.url);
-test('Luraph v15.2 sample (guarded): the main VM function lifts, parses, and marks what it could not recover', { skip: !fs.existsSync(SAMPLE) && 'the authorised sample is not present', timeout: 600000 }, async () => {
+test('Luraph v15.2 sample (guarded): the VM functions lift, parse, and mark what it could not recover', { skip: !fs.existsSync(SAMPLE) && 'the authorised sample is not present', timeout: 600000 }, async () => {
   const sandbox = await import('../src/sandbox/sandbox.js');
   const interp = await import('../src/sandbox/interp.js');
   const value = await import('../src/sandbox/value.js');
   const sb = { createMachine: sandbox.createMachine, compileSource: interp.compileSource, callValue: interp.callValue, index: interp.index, interp, value };
   const r = liftLuraphV15(fs.readFileSync(SAMPLE, 'latin1'), sb, {});
   assert.equal(r.ok, true, r.blockers.join('; '));
+  assert.ok(r.functions > 1 && r.stats.closures > 0, 'closures the main function creates are lifted too');
+  assert.ok(r.stats.pcsReached > 0 && r.stats.pcsReached <= r.stats.codeLength, 'coverage is reported');
   const text = print(r.chunk);
   const ast = parse(text, { dialect: 'luau' });
   const head = ast.body.filter((s) => s.type === 'Local' && !s.values.length).reduce((a, s) => a + s.ids.length, 0);
