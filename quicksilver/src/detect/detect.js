@@ -228,7 +228,7 @@ const RULES = {
     // an interpreter (38 to 184 handlers) in 38 versions and a compressed payload that one unpacks at run time in the rest. The banner is text
     // the file's owner controls, so this needs the output's shape too: a large minified script (one line of thousands of characters).
     rule('vm-output', 'structure', 0.9, (c) => /This file was (?:protected|generated) using Luraph Obfuscator/i.test(c.src.slice(0, 2000)) && c.src.length > 15000
-      && c.src.split('\n').some((l) => l.length > 5000) && 'a Luraph-protected program: it runs from an encoded payload inside Luraph\u2019s virtual machine (the static pipeline has no Luraph lifter; the Reconstruct tab runs the dynamic engine)', true),
+      && c.src.split('\n').some((l) => l.length > 5000) && 'a Luraph-protected program: it runs from an encoded payload inside Luraph\u2019s virtual machine (the static pipeline lifts the v15 compressed build's main VM function, without its run-time closures; other builds are not lifted)', true),
     rule('handler-table', 'structure', 0.8, (c) => c.src.length > 20000 && /^(?:\s*--[^\n]*\n|\s)*return\s*\(\s*\{\s*[A-Za-z_][A-Za-z0-9_]{0,3}\s*=/.test(c.src.slice(0, 600)) && (c.src.slice(0, 40000).match(/\b0[XB][0-9A-Fa-f_]+/g) || []).length >= 20 && 'a returned table of short-named handler functions with number literals spelled 0X.. / 0B.. (the shape of a Luraph 14.x VM)', true),
   ],
   moonsec_v3: [

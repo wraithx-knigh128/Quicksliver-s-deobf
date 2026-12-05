@@ -266,7 +266,7 @@ class Emitter {
       // so can a block that only clears variables (`x = nil`) on its way to a shared exit: copying it changes nothing
       const clearsOnly = blk.stmts.length <= 8 && blk.stmts.every((st) => st.type === 'Assign' && st.values.every((v) => v.type === 'Nil') && st.targets.every((t) => t.type === 'Name'));
       const copyable = (blk.term.kind === 'return' && blk.stmts.length <= 3) || (clearsOnly && blk.term.kind === 'goto');
-      if (this.emitted.has(cur) && !copyable) throw new CfgError(`block ${String(cur)} would be emitted twice`);
+      if (this.emitted.has(cur) && !copyable) { const e = new CfgError(`block ${String(cur)} would be emitted twice`); e.block = cur; throw e; }
       this.emitted.add(cur);
       out.push(...blk.stmts);
       const t = blk.term;
@@ -413,7 +413,7 @@ class Emitter {
         const tails = new Map(targets.map((t) => [t, this.reachable(t)]));
         const disjoint = targets.every((t) => targets.every((o) => o === t || !tails.get(t).has(o)))
           && targets.every((t) => [...tails.get(t)].every((n) => !info.nodes.has(n)));
-        if (!disjoint) throw new CfgError(`a loop with ${targets.length} unrelated exits`);
+        if (!disjoint) { const e = new CfgError(`a loop with ${targets.length} unrelated exits`); e.loopNodes = info.nodes; throw e; }
         const first = (t) => Math.min(...[...info.nodes].filter((n) => this.g.succ.get(n).includes(t)).map((n) => this.g.index.get(n)));
         // an early `return` is not "the loop ended": prefer the way out that carries on with the function
         const returnsAtOnce = (t) => this.blocks.get(t).term.kind === 'return' && this.blocks.get(t).stmts.length <= 3;

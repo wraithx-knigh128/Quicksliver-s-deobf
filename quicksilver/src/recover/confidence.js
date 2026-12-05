@@ -52,7 +52,7 @@ export function assessConfidence(before, output, ctx) {
   }
   // A VM the input showed and no pass rebuilt. Clean-up can rewrite the signature away (an inlined alias is gone) while the program is still
   // inside the VM, so the verdict cannot depend on the signature surviving.
-  const REBUILT_BY = { azurevm: ['azurevm.vm'], ironbrew2: ['ironbrew2'], hercules: ['layers', 'hercules.vm'], moonveil: ['moonveil.vm', 'moonveil.vm21'], realobfuscator: ['realobfuscator.vm'], obscura: ['obscura.vm'], zartha: ['zartha.vm'], fusgato: ['fusgato.vm'], luaxen: ['ironbrikked.vm'] };
+  const REBUILT_BY = { azurevm: ['azurevm.vm'], ironbrew2: ['ironbrew2'], hercules: ['layers', 'hercules.vm'], moonveil: ['moonveil.vm', 'moonveil.vm21'], realobfuscator: ['realobfuscator.vm'], obscura: ['obscura.vm'], zartha: ['zartha.vm'], fusgato: ['fusgato.vm'], luaxen: ['ironbrikked.vm'], luraph: ['luraph.vm'] };
   for (const f of before.families) {
     const hard = f.confidence >= 0.5 && f.evidence.find((e) => e.unrecoverable);
     if (!hard) continue;
@@ -118,6 +118,12 @@ export function assessConfidence(before, output, ctx) {
   if (joined) note(-0.2, `The program was put together from MoonVeil's table of ${joined.detail && joined.detail.factories ? `${joined.detail.factories} ` : ''}factories by following the places they build each other, without running anything. It has not been compared with a run of the original, and cells that closures share between loop iterations stay as cells.`);
   const ikl = steps.find((s) => s.id === 'ironbrikked.vm' && s.status === 'applied');
   if (ikl) note(-0.5, 'The VM program was read as the generator compiled it, and that is not the original program. LuaXen\u2019s compiler puts temporaries over registers that still hold live values (parameters, call results kept in a local or stored into a table), and it compiles every assignment to a global or an upvalue as a move into register 0 (it has no SETGLOBAL or SETUPVAL). The faults that are only encodings are read back: the parameter count it never stores, the upvalue links after a closure, return counts written as registers, a loop body that reads the loop\u2019s own counter. A program inside what the compiler handles correctly is recovered exactly (tests/corpus/controlled/luaxen-subset); these fixtures are not inside it, so the result follows the compiled instructions and cannot run like the original.');
+  // Luraph v15: the VM's main function lifted from its own data (decoder emulation); what is missing is listed, not hidden
+  const lv = steps.find((s) => s.id === 'luraph.vm' && s.status === 'applied');
+  if (lv) {
+    const d = lv.detail || {};
+    note(-0.5, `Luraph v15: the VM's main function was lifted to Lua (${d.instructions || 0} instruction evaluations, ${d.decrypted || 0} self-decrypting instructions carried out, ${d.constants || 0} constants decoded by the file's own decoder; nothing of the program was run). It is not the complete program: functions the program creates at run time (closures) are not lifted yet, ${d.unrecovered || 0} place(s) whose next instruction or decryption key is computed from program data at run time are written as LURAPH_UNRECOVERED errors${d.dispatchLoops ? `, and ${d.dispatchLoops} region(s) whose flattened control flow has several entries are kept as local state machines` : ''}. It has not been compared with a run of the original.`);
+  }
   const vl = steps.find((s) => s.id === 'vault.vm' && s.status === 'applied');
   if (vl && vl.detail && vl.detail.upvalueOrderRepaired) reasons.push({ effect: 0, text: `Vault's generator shuffles each closure's upvalue list without renumbering the instructions that read it, so its own build reads the wrong variables; in ${vl.detail.upvalueOrderRepaired} closure(s) the order was restored because what the closure does with each value (calls it, indexes it, computes with it) fits exactly one order of what the parent captured.` });
   if (vl && vl.detail && vl.detail.upvalueOrderUnresolved) note(-0.45, `${vl.detail.upvalueOrderUnresolved} closure(s) capture two or more variables whose order Vault's generator scrambled (it shuffles the upvalue list and never renumbers the reads) and the evidence does not single out one order: they are written as the build runs them, which may not be what the original program did.`);

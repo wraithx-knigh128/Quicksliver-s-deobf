@@ -64,8 +64,10 @@ import { AdaptiveEngine } from '../adaptive/engine.js';
 import { recoverIronBrew, IronBrewError } from './ironbrew.js';
 import { unflattenVmify, envToGlobals, VmifyError } from './vmify.js';
 import { parseChunk } from '../sandbox/bytecode.js';
-import { runSource } from '../sandbox/sandbox.js';
+import { runSource, createMachine } from '../sandbox/sandbox.js';
 import * as sandboxValue from '../sandbox/value.js';
+import * as sandboxInterp from '../sandbox/interp.js';
+import { liftLuraphV15 } from './luraph-v15-vm.js';
 import { peelLuraphV152, looksLikeV15CompressedOuter, setmetatableReturn } from './luraph-v152.js';
 import { decompile } from '../decompile/decompile.js';
 
@@ -486,6 +488,7 @@ export function recover(source, userOptions = {}) {
   // the VM itself, and running it would be running the protected program. The VM that comes out is not lifted; the verdict stays as it was.
   if (options.sandbox && options.sandbox.enabled && detection.families.some((f) => f.id === 'luraph')) {
     const gate = looksLikeV15CompressedOuter(source, parsed.ast);
+    let innerIsVm = false;
     if (gate.ok) {
       run.step('luraph.outer', 'Remove Luraph v15\u2019s compression layer with the file\u2019s own decoder (sandbox; stopped at the load, the VM is not run)', (a) => {
         const r = peelLuraphV152(source, { runSource, value: sandboxValue }, { timeMs: options.luraphOuterMs || 45000 });
@@ -502,7 +505,39 @@ export function recover(source, userOptions = {}) {
         const note = stillLuraph
           ? 'The compression layer is removed. What it held is the Luraph v15 virtual machine with the program as its bytecode; that VM is not lifted to source here, so the program is still not readable.'
           : 'The compression layer is removed; the decoded chunk is shown as it came out of the file\u2019s own decoder.';
+        innerIsVm = stillLuraph;
         return { changed: 1, innerBytes: text.len, wrapperBytes: source.length, innerIsVm: stillLuraph, lifted: false, note };
+      });
+      parsed = { ok: true, ast: run.ast };
+    }
+    // The Luraph v15 VM itself (src/recover/luraph-v15-vm.js). Decoder emulation only: the sandbox runs the file's own decoders and
+    // deserialiser and is stopped the moment the interpreter is entered; the interpreter loop, the program, its environment checks and
+    // anything that touches the network are never run. Each instruction is then read through the handler its opcode selects, with its
+    // fields known, and written as Lua. What cannot be known without running the program (a jump or decryption key computed from
+    // program data, a child function) is written as an explicit LURAPH_UNRECOVERED / LURAPH_INCOMPLETE marker and reported, never guessed.
+    if (innerIsVm && options.luraphVm !== false) {
+      run.step('luraph.vm', 'Lift the Luraph v15 virtual machine to Lua (the file\u2019s decoders run in the sandbox, stopped at the interpreter; the VM is not run)', (a) => {
+        const sb = { createMachine, compileSource: sandboxInterp.compileSource, callValue: sandboxInterp.callValue, index: sandboxInterp.index, interp: sandboxInterp, value: sandboxValue };
+        const r = liftLuraphV15(source, sb, { timeBudgetMs: options.luraphVmMs || 180000, timeMs: options.luraphCaptureMs || 120000 });
+        if (!r.ok || !r.chunk) return { skipped: (r.blockers || []).join('; ') || 'nothing was lifted' };
+        const incomplete = [...new Set(r.incomplete || [])];
+        // printed and read back: the lifted code must parse on its own before it replaces the VM
+        const lifted = tryParse(print(r.chunk));
+        if (!lifted.ok) return { skipped: `the lifted code does not parse: ${lifted.error.message}` };
+        a.body = lifted.ast.body;
+        a.features = lifted.ast.features || a.features;
+        return {
+          changed: r.stats.instructions || 1,
+          functions: r.functions,
+          instructions: r.stats.instructions,
+          decrypted: r.stats.decrypted,
+          constants: r.stats.constants,
+          dispatchLoops: r.stats.dispatchLoops || 0,
+          unrecovered: incomplete.filter((x) => /^function \d+: not recovered|not recovered:/.test(x)).length,
+          incomplete: incomplete.slice(0, 40),
+          incompleteCount: incomplete.length,
+          note: 'The VM\u2019s main function is lifted; functions the program creates at run time (closures) are not yet lifted, and places whose next instruction or decryption key depends on program data are marked, not guessed.',
+        };
       });
       parsed = { ok: true, ast: run.ast };
     }

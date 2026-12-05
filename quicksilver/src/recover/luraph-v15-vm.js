@@ -33,6 +33,7 @@
 
 import { structure, CfgError } from '../decompile/cfg.js';
 import { parse as parseLua } from '../core/parser.js';
+import { scopeLocals, spillLocals } from './scope-locals.js';
 
 // ---- small AST helpers ----------------------------------------------------------------------------------------------------------------
 
@@ -255,6 +256,7 @@ export class LuraphV15Lifter {
     this.trace = opts.trace || null;
     this.debugKeys = opts.debugKeys || null;
     this.opts = opts;
+    this.stateN = 0;
     this.funcs = [];
     this.stats = { instructions: 0, decrypted: 0, regions: 0, functions: 0, constants: 0 };
     this.nativeNames = new Map();     // NativeFunction -> global path, from the sandbox's own globals
@@ -452,6 +454,7 @@ export class LuraphV15Lifter {
     F.widened = F.widened || new Set();
     F.regKinds = F.regKinds || new Map();
     F.pendingCtrl = new Set();
+    F.pendingAddr = new Set();
     // The format decrypts instruction blocks in place and turns each decrypting instruction into a no-op. A discovery attempt that is
     // abandoned may have taken a branch the next attempt folds away, so its rewrites (and the constants decoded from them) are undone.
     const code = this.snapshotCode(F);
@@ -555,7 +558,8 @@ export class LuraphV15Lifter {
       const reg = Number(m[1]);
       if (F.addrRegs.has(reg) || F.ctrlRegs.has(reg)) continue;
       if (F.pendingCtrl.has(reg)) continue;
-      for (const st of entry.values()) if (st.rc.has(reg)) { found.push(reg); break; }
+      const here = entry.get(key);
+      if (here && here.lost.has(reg)) found.push(reg);
     }
     // collected for the whole round: discovery restarts once at its fixed point with every register found
     for (const reg of found) F.pendingCtrl.add(reg);
@@ -574,16 +578,17 @@ export class LuraphV15Lifter {
     const entry = new Map();     // key -> { env, rc }
     const k0 = this.nodeKey(F, li0, pc0, env0.regConst);
     nodeOf.set(k0, { li: li0, pc: pc0 });
-    entry.set(k0, { env: env0, rc: new Map(env0.regConst || []) });
+    entry.set(k0, { env: env0, rc: new Map(env0.regConst || []), lost: new Set() });
     const queue = [k0];
     const queued = new Set([k0]);
     const deferred = new Map();  // key -> LiftError from its latest evaluation
     const irOf = new Map();      // key -> statements of its latest evaluation
     const predOf = new Map();    // key -> the predecessor it was first reached from
     const perPc = new Map();     // loop:pc -> number of distinct keys
-    const contentAt = new Map(); // key -> instruction fields at its latest evaluation
+    const resultOf = new Map();  // key -> its latest evaluation (at the fixed point: the one made from its final entry state)
     const keyOf = (x, env) => { const k = this.nodeKey(F, x.li, x.pc, env.regConst); nodeOf.set(k, x); return k; };
     let n = 0;
+    const pendingWiden = new Set();
     while (queue.length) {
       const key = queue.shift();
       queued.delete(key);
@@ -592,10 +597,7 @@ export class LuraphV15Lifter {
       if ((n & 1023) === 0 && Date.now() > this.deadline) fail(`the lift exceeded its time budget of ${Math.round(this.timeBudget / 1000)} s`);
       if (this.opts && this.opts.debugDiscovery && n % 50000 === 0) this.opts.debugDiscovery(F, n, entry, nodeOf, queue.length);
       const st = entry.get(key);
-      const envIn = new Map(st.env); envIn.regConst = new Map(st.rc);
-      // the instruction as this evaluation finds it: emission re-runs the node on exactly this content, whatever later
-      // instructions did to the slot (the format re-encrypts and rewrites code in place)
-      contentAt.set(key, this.readSlot(F, nodeOf.get(key).pc));
+      const envIn = new Map(st.env); envIn.regConst = new Map(st.rc); envIn.regLost = st.lost;
       let r;
       try { r = this.stepInstr(F, nodeOf.get(key), envIn, { discover: true }); } catch (e) {
         // an evaluation with the entry constants known so far can fail where the fixed point would not (a register still holding the
@@ -605,6 +607,7 @@ export class LuraphV15Lifter {
       }
       deferred.delete(key);
       irOf.set(key, r.ir);
+      resultOf.set(key, r);
       if (r.term && r.term.kind === 'unknown') {
         this.noteControlRegs(F, key, r, irOf, predOf, entry);
         const e = new LiftError(r.term.message); e.located = true;
@@ -613,28 +616,39 @@ export class LuraphV15Lifter {
       if (r.term && r.term.kind === 'branch') this.noteControlRegs(F, key, r, irOf, predOf, entry);
       const keys = r.succ.map((x) => keyOf(x, r.env));
       succ.set(key, keys);
+      // registers whose constant was dropped where paths merge, and not written since
+      const lostOut = new Set([...st.lost].filter((k) => !r.written.has(k)));
       for (const s of keys) {
         const out = r.env.regConst || new Map();
         const cur = entry.get(s);
         if (!cur) {
           const x = nodeOf.get(s); const base = `${x.li.idx}:${x.pc}`;
           const n2 = (perPc.get(base) || 0) + 1; perPc.set(base, n2);
-          if (n2 > 256 && F.ctrlRegs.size && !F.widened.has(base)) { F.widened.add(base); throw new RestartSig(); }
-          entry.set(s, { env: r.env, rc: new Map(out) });
+          // too many contexts at one pc: collect it (and every other such pc this round), drop the extra context, restart once
+          if (n2 > 256 && F.ctrlRegs.size && !F.widened.has(base)) { pendingWiden.add(base); continue; }
+          entry.set(s, { env: r.env, rc: new Map(out), lost: new Set(lostOut) });
           predOf.set(s, key);
           if (!queued.has(s)) { queue.push(s); queued.add(s); }
           continue;
         }
         const met = intersectConst(cur.rc, out);
-        if (met.size < cur.rc.size) {
+        let grew = false;
+        for (const k of [...cur.rc.keys()].filter((k) => !met.has(k)).concat([...lostOut])) if (!cur.lost.has(k)) { cur.lost.add(k); grew = true; }
+        if (met.size < cur.rc.size || grew) {
           cur.rc = met;
           if (!queued.has(s)) { queue.push(s); queued.add(s); }
         }
       }
     }
-    if (F.pendingCtrl.size) {
+    if (pendingWiden.size) {
+      if (this.opts.debugWiden) this.opts.debugWiden(F, pendingWiden, nodeOf, entry);
+      for (const b of pendingWiden) F.widened.add(b);
+      throw new RestartSig();
+    }
+    if (F.pendingCtrl.size || F.pendingAddr.size) {
       for (const reg of F.pendingCtrl) F.ctrlRegs.add(reg);
-      F.pendingCtrl.clear();
+      for (const reg of F.pendingAddr) F.addrRegs.add(reg);
+      F.pendingCtrl.clear(); F.pendingAddr.clear();
       throw new RestartSig();
     }
     // predecessors from the final graph (only nodes reachable from the entry)
@@ -644,10 +658,11 @@ export class LuraphV15Lifter {
     // continuing somewhere invented, and the function is reported incomplete with the reason
     const stops = new Map();
     for (const [k, e] of deferred) if (reach.has(k)) {
-      if (e.decoder || /next program counter is not known|calls|a register|handler/.test(e.message)) stops.set(k, e.message);
+      if (e.decoder || /next program counter is not known|calls|a register|handler|known only at run time/.test(e.message)) stops.set(k, e.message);
       else throw e;
     }
-    if (stops.size > 64) throw deferred.get([...stops.keys()][0]);
+    if (this.opts.debugStops) this.opts.debugStops(F, stops, reach.size);
+    if (stops.size > Math.max(64, reach.size / 20)) throw deferred.get([...stops.keys()][0]);
     const preds = new Map();
     for (const k of reach) for (const s of succ.get(k) || []) { if (!preds.has(s)) preds.set(s, new Set()); preds.get(s).add(k); }
     // leaders: the entry, every node with more or less than one predecessor, every successor of a branch
@@ -668,17 +683,16 @@ export class LuraphV15Lifter {
         blocks.set(lead, { stmts: [{ type: 'CallStmt', call: N.call(N.name('error'), [N.str(`LURAPH_UNRECOVERED: ${why}`)]) }], term: { kind: 'return', values: [] } });
         continue;
       }
+      // the statements are those of each node's evaluation at the fixed point (made from its final entry state). Running the
+      // instructions again would find the format's decoder state as the whole discovery left it, not as this path had it.
       const stmts = [];
       let key = lead;
-      const st = entry.get(lead);
-      let env = new Map(st.env); env.regConst = new Map(st.rc);
       for (let guard = 0; ; guard++) {
         if (guard > 200000) fail('a basic block does not end');
-        if (contentAt.has(key)) this.writeSlot(F, nodeOf.get(key).pc, contentAt.get(key));
-        const r = this.stepInstr(F, nodeOf.get(key), env, { discover: false });
+        const r = resultOf.get(key);
+        if (!r) fail(`instruction ${nodeOf.get(key).pc} has no evaluation at the fixed point`);
         stmts.push(...r.ir);
-        const keys = r.succ.map((x) => this.nodeKey(F, x.li, x.pc, r.env.regConst));
-        if (this.debugKeys) for (const k of keys) if (!succ.has(k)) this.debugKeys(F, key, k, succ.get(key), r);
+        const keys = succ.get(key);
         if (r.term) {
           const term = r.term.kind === 'branch' ? { ...r.term, t: keys[0], f: keys[1] } : r.term;
           blocks.set(lead, { stmts, term });
@@ -686,20 +700,54 @@ export class LuraphV15Lifter {
         }
         const nx = keys[0];
         if (leaders.has(nx) || !succ.has(nx)) { blocks.set(lead, { stmts, term: { kind: 'goto', to: nx } }); break; }
-        key = nx; env = r.env;
+        key = nx;
       }
     }
     let body;
     try {
-      body = structure(blocks, k0, { negate: (c) => negateExpr(c), makeReturn: (values) => ({ type: 'Return', values: values || [] }) });
+      // Luraph's flattening and the per-context copies of shared code leave cycles with more than one entry, which no structured
+      // loop expresses. Each such cycle is written as a small state machine of its own (a local dispatch loop); the rest of the
+      // function is structured as usual. The behaviour is unchanged.
+      const newVar = () => { const v = `state${F.id}_${++this.stateN}`; F.locals.add(v); return v; };
+      let c = collapseMultiEntry(blocks, k0, newVar);
+      this.stats.dispatchLoops = (this.stats.dispatchLoops || 0) + c.collapsed;
+      this.stats.dispatchBlocks = (this.stats.dispatchBlocks || 0) + c.blocks;
+      // a loop the structurer cannot express (exits to many unrelated places) is written the same way; a block that two structured
+      // paths both need is copied for each of them (bounded)
+      let copied = 0; const copyBudget = Math.max(400, blocks.size);
+      for (let round = 0; ; round++) {
+        try {
+          body = structure(blocks, c.entry, { negate: (x) => negateExpr(x), makeReturn: (values) => ({ type: 'Return', values: values || [] }) });
+          break;
+        } catch (e) {
+          if (!(e instanceof CfgError) || round >= 2000) throw e;
+          if (e.block !== undefined && blocks.has(e.block) && copied < copyBudget) {
+            const n = splitBlock(blocks, e.block);
+            if (n) { copied += n; this.stats.copiedBlocks = (this.stats.copiedBlocks || 0) + n; continue; }
+          }
+          const c2 = collapseMultiEntry(blocks, c.entry, newVar, { cycle: e.loopNodes || null });
+          if (!c2.collapsed) throw e;
+          c = c2;
+          this.stats.dispatchLoops += c2.collapsed; this.stats.dispatchBlocks += c2.blocks;
+        }
+      }
     } catch (e) {
       if (!(e instanceof CfgError)) throw e;
       F.incomplete.push(`control flow not structured: ${e.message}`);
       body = flatFallback(blocks, k0);
     }
     this.stats.blocks = (this.stats.blocks || 0) + blocks.size;
-    const decl = [...F.locals].sort(naturalCmp);
+    // each register and temporary is declared in the innermost block that holds all its uses where that is safe (Lua allows 200
+    // active locals per function); the rest at the head of the function
+    const own = new RegExp(`^(?:(?:r|t|state)${F.id}_\\d+|L${F.id}_\\w+)$`);
+    const head = scopeLocals(body, (n) => own.test(n));
+    const spillName = `spill${F.id}`;
+    const sp = spillLocals(body, head, spillName);
+    const decl = sp.keep.sort(naturalCmp);
+    this.stats.headLocals = Math.max(this.stats.headLocals || 0, decl.length);
+    this.stats.spilledLocals = (this.stats.spilledLocals || 0) + sp.spilled.length;
     const out = [];
+    if (sp.spilled.length) out.push(N.local([spillName], [{ type: 'Table', fields: [] }]));
     for (let i = 0; i < decl.length; i += 60) out.push(N.local(decl.slice(i, i + 60), []));
     if (F.incomplete.length) out.unshift({ type: 'CallStmt', call: N.call(N.name('LURAPH_INCOMPLETE'), [N.str([...new Set(F.incomplete)].join('; '))]) });
     return [...out, ...body];
@@ -721,11 +769,13 @@ export class LuraphV15Lifter {
   stepInstr(F, node, envIn, { discover }) {
     let guard = 0;
     let { li, pc } = node;
+    const written = new Set();
+    const lost = envIn.regLost || new Set();
     for (;;) {
       const env = new Map(envIn);
       env.set(li.pcVar, pc);
       const ctx = this.ctx(F, li.pcVar, new Map(envIn.regConst || []));
-      ctx.discover = discover; ctx.pc = pc; ctx.li = li;
+      ctx.discover = discover; ctx.pc = pc; ctx.li = li; ctx.written = written; ctx.regLost = lost;
       let term = null;
       let next = null;
       try {
@@ -737,7 +787,7 @@ export class LuraphV15Lifter {
           le.decoder = true; e = le;
         }
         if (e instanceof LiftError && !e.located) { e.located = true; e.message = `function ${F.id}, mode ${li.idx}, instruction ${pc}: ${e.message}`; }
-        if (e instanceof LiftError && e.sym && discover) return { succ: [], env, ir: ctx.ir, term: { kind: 'unknown', cond: e.sym, message: e.message } };
+        if (e instanceof LiftError && e.sym && discover) return { succ: [], env, ir: ctx.ir, written, term: { kind: 'unknown', cond: e.sym, message: e.message } };
         if (e instanceof ReturnSig) term = { kind: 'return', values: e.values.map((v) => this.expr(v, F)) };
         else if (e instanceof BreakSig) {
           // left the dispatch loop: a change of dispatch mode, or the end of the function
@@ -753,7 +803,7 @@ export class LuraphV15Lifter {
       }
       env.regConst = ctx.regConst;
       if (this.trace) this.trace(F, pc, env, ctx, term);
-      if (term) return { succ: [], env, ir: ctx.ir, term };
+      if (term) return { succ: [], env, ir: ctx.ir, written, term };
       const nli = next || li;
       const nx = env.get(nli.pcVar);
       // a self-decrypting instruction rewrites itself and runs again at the same pc
@@ -764,15 +814,15 @@ export class LuraphV15Lifter {
         envIn = env;
         continue;
       }
-      if (typeof nx === 'number') return { succ: [{ li: nli, pc: nx }], env, ir: ctx.ir, term: null };
+      if (typeof nx === 'number') return { succ: [{ li: nli, pc: nx }], env, ir: ctx.ir, written, term: null };
       if (nx instanceof Choice && typeof nx.a === 'number' && typeof nx.b === 'number') {
-        if (nx.a === nx.b) return { succ: [{ li: nli, pc: nx.a }], env, ir: ctx.ir, term: null };
-        return { succ: [{ li: nli, pc: nx.a }, { li: nli, pc: nx.b }], env, ir: ctx.ir, term: { kind: 'branch', cond: nx.cond, t: null, f: null } };
+        if (nx.a === nx.b) return { succ: [{ li: nli, pc: nx.a }], env, ir: ctx.ir, written, term: null };
+        return { succ: [{ li: nli, pc: nx.a }, { li: nli, pc: nx.b }], env, ir: ctx.ir, written, term: { kind: 'branch', cond: nx.cond, t: null, f: null } };
       }
       const msg = `function ${F.id}, mode ${li.idx}, instruction ${pc}: the next program counter is not known (${describe(nx)})`;
       // in discovery an unknown target is a question for the control-register slice (an encrypted jump `h = D[k ~ m]` whose operands
       // were merged away); it stands as an error only if it is still unknown at the fixed point
-      if (discover && nx instanceof Sym) return { succ: [], env, ir: ctx.ir, term: { kind: 'unknown', cond: nx, message: msg } };
+      if (discover && nx instanceof Sym) return { succ: [], env, ir: ctx.ir, written, term: { kind: 'unknown', cond: nx, message: msg } };
       fail(msg);
     }
   }
@@ -826,7 +876,7 @@ export class LuraphV15Lifter {
       }
       case 'CallStmt': {
         const r = this.evalCall(s.call, env, ctx, true);
-        if (r instanceof Sym) ctx.ir.push(N.callStmt(r.e));
+        if (r instanceof Sym) { const st = exprStmt(r.e); if (st) ctx.ir.push(st); }
         return;
       }
       case 'If': {
@@ -1093,7 +1143,7 @@ export class LuraphV15Lifter {
       case 'CallStmt': {
         const r = this.evalCall(s.call, env, sub, true);
         const out = [...sub.ir];
-        if (r instanceof Sym) out.push(N.callStmt(r.e));
+        if (r instanceof Sym) { const st = exprStmt(r.e); if (st) out.push(st); }
         return out;
       }
       case 'Do': return [{ type: 'Do', body: this.residualBlock(s.body, env, ctx) }];
@@ -1194,6 +1244,7 @@ export class LuraphV15Lifter {
     const obj = tg.obj; const key = tg.key;
     if (obj instanceof RegFile) {
       if (typeof key !== 'number') fail('a register index known only at run time');
+      if (obj.fn === F && ctx.written) ctx.written.add(key);
       if (obj.fn === F) {
         // what kinds of value each register receives: a register that only ever holds numbers written as constants is a candidate
         // control register (Luraph's opaque-predicate and state registers); one that also receives program values never is
@@ -1235,6 +1286,7 @@ export class LuraphV15Lifter {
       if (key instanceof Sym) fail('a VM table written at a key known only at run time');
       if (this.isProtoArray(F, obj) && !isPlain(val)) {
         // an instruction decrypted with a key known only at run time (a key register merged away on this path)
+        if (this.opts.debugSymKey) this.opts.debugSymKey(F, ctx, key, val);
         const e = new LiftError('an instruction is decrypted with a key known only at run time'); e.sym = val instanceof Sym ? val : null; throw e;
       }
       if (this.isProtoArray(F, obj)) { ctx.mutated = true; if (this.opts.debugWrite) this.opts.debugWrite(F, ctx, obj, key, val); }
@@ -1259,10 +1311,11 @@ export class LuraphV15Lifter {
       const k = this.eval(val.key, env, ctx);
       if (typeof k !== 'number') return;
       if (!F.addrRegs.has(k)) {
-        // only a register that holds a known code address here is taken as a return-address register; a jump through an unknown
-        // register (code decoded on a path the program never takes) stays a recorded failure instead of splitting every context
-        if (!(ctx.regConst.has(k) && typeof ctx.regConst.get(k) === 'number')) return;
-        F.addrRegs.add(k); throw new RestartSig();
+        // a register is taken as a return-address register only when its value at the jump was known on every incoming path but differs
+        // between them (it was dropped where paths merge: a shared block entered from several call sites). A jump through a value
+        // computed from program data (an encrypted jump keyed at run time) is not, and stays unknown.
+        if (ctx.discover && !ctx.regConst.has(k) && ctx.regLost && ctx.regLost.has(k) && F.pendingAddr) F.pendingAddr.add(k);
+        return;
       }
       via = k;
     });
@@ -1565,7 +1618,7 @@ export class LuraphV15Lifter {
       if (target instanceof RegFile) {
         // from a packed table (a program value) into registers
         if (b < a) return target;
-        const names = []; for (let i = 0; i <= b - a; i++) { names.push(N.name(target.fn.reg(t + i))); if (target.fn === F) ctx.regConst.delete(t + i); }
+        const names = []; for (let i = 0; i <= b - a; i++) { names.push(N.name(target.fn.reg(t + i))); if (target.fn === F) { ctx.regConst.delete(t + i); if (ctx.written) ctx.written.add(t + i); } }
         ctx.ir.push(N.assign(names, [N.call(dottedName('table.unpack'), [this.expr(src, F), N.num(a), N.num(b)])]));
         return target;
       }
@@ -1638,17 +1691,164 @@ function naturalCmp(a, b) { return a.localeCompare(b, 'en', { numeric: true }); 
 
 /** An unstructurable graph is kept as an explicit state machine (correct, but flat), and the function is marked incomplete. */
 function flatFallback(blocks, entry) {
+  // a state machine over the basic blocks, numbered in order (block ids are internal keys, not Lua values)
   const pc = N.name('pc');
+  const num = new Map(); for (const id of blocks.keys()) num.set(id, num.size + 1);
+  const at = (id) => N.num(num.has(id) ? num.get(id) : 0);
   const clauses = [];
   for (const [id, b] of blocks) {
     const body = [...b.stmts];
     const t = b.term;
-    if (t.kind === 'goto') body.push(N.assign([pc], [N.num(id === t.to ? id : t.to)]));
-    else if (t.kind === 'branch') body.push({ type: 'If', clauses: [{ cond: t.cond, body: [N.assign([pc], [N.num(t.t)])] }], orelse: [N.assign([pc], [N.num(t.f)])] });
+    if (t.kind === 'goto') body.push(N.assign([pc], [at(t.to)]));
+    else if (t.kind === 'branch') body.push({ type: 'If', clauses: [{ cond: t.cond, body: [N.assign([pc], [at(t.t)])] }], orelse: [N.assign([pc], [at(t.f)])] });
     else body.push({ type: 'Return', values: t.values || [] });
-    clauses.push({ cond: N.bin('==', pc, N.num(id)), body });
+    clauses.push({ cond: N.bin('==', pc, at(id)), body });
   }
-  return [N.local(['pc'], [N.num(entry)]), { type: 'While', cond: { type: 'True' }, body: [{ type: 'If', clauses, orelse: null }] }];
+  return [N.local(['pc'], [at(entry)]), { type: 'While', cond: { type: 'True' }, body: [{ type: 'If', clauses, orelse: null }] }];
+}
+
+/**
+ * A call evaluated as a statement. When the call was already written out (its result held in a temporary), nothing is left to emit; an
+ * expression that is not a call cannot stand as a Lua statement, so it is evaluated into a throwaway local.
+ */
+function exprStmt(e) {
+  if (!e) return null;
+  if (e.type === 'Call' || e.type === 'MethodCall') return N.callStmt(e);
+  if (['Name', 'Number', 'String', 'Nil', 'True', 'False', 'Vararg', 'Function'].includes(e.type)) return null;
+  return N.local(['_'], [e]);
+}
+
+/** Successor ids of a block from its terminator. */
+function blockSuccs(b) {
+  const t = b.term;
+  if (t.kind === 'goto') return [t.to];
+  if (t.kind === 'branch') return [t.t, t.f];
+  return [];
+}
+
+/** Give every predecessor but the first its own copy of block `id` (same statements, same successors). Returns the copies made. */
+function splitBlock(blocks, id) {
+  const preds = [];
+  for (const [p, b] of blocks) for (const x of blockSuccs(b)) if (x === id) preds.push(p);
+  let made = 0;
+  for (const p of preds.slice(1)) {
+    const copy = `${id}#c${++splitSerial}`;
+    blocks.set(copy, structuredClone(blocks.get(id)));
+    const t = blocks.get(p).term;
+    if (t.kind === 'goto' && t.to === id) t.to = copy;
+    else if (t.kind === 'branch') { if (t.t === id) t.t = copy; else if (t.f === id) t.f = copy; }
+    made++;
+  }
+  return made;
+}
+let splitSerial = 0;
+
+/** Strongly connected components of the subgraph on `nodes` (Tarjan, iterative). */
+function sccsOf(nodes, succOf) {
+  let idx = 0; const index = new Map(); const low = new Map(); const on = new Set(); const st = []; const out = [];
+  for (const root of nodes) {
+    if (index.has(root)) continue;
+    const work = [[root, 0]]; index.set(root, idx); low.set(root, idx); idx++; st.push(root); on.add(root);
+    while (work.length) {
+      const top = work[work.length - 1]; const v = top[0];
+      const ss = succOf(v).filter((x) => nodes.has(x));
+      if (top[1] < ss.length) {
+        const w = ss[top[1]++];
+        if (!index.has(w)) { index.set(w, idx); low.set(w, idx); idx++; st.push(w); on.add(w); work.push([w, 0]); } else if (on.has(w)) low.set(v, Math.min(low.get(v), index.get(w)));
+      } else {
+        work.pop();
+        if (work.length) { const u = work[work.length - 1][0]; low.set(u, Math.min(low.get(u), low.get(v))); }
+        if (low.get(v) === index.get(v)) { const c = new Set(); let w; do { w = st.pop(); on.delete(w); c.add(w); } while (w !== v); out.push(c); }
+      }
+    }
+  }
+  return out;
+}
+
+/**
+ * Rewrite every cycle that is entered at more than one block as one block holding a local dispatch loop over its blocks (a state
+ * variable selects the block; leaving the cycle sets a negative state and breaks; the exits follow as a chain of tests). Cycles with
+ * one entry are searched for such cycles inside them (with their header taken out). Returns the (possibly new) entry block.
+ */
+export function collapseMultiEntry(blocks, entry, newVar, { cycle = null } = {}) {
+  const reach = new Set([entry]); const stack = [entry];
+  while (stack.length) { const n = stack.pop(); for (const x of blockSuccs(blocks.get(n))) if (blocks.has(x) && !reach.has(x)) { reach.add(x); stack.push(x); } }
+  const preds = new Map([...reach].map((n) => [n, []]));
+  for (const n of reach) for (const x of blockSuccs(blocks.get(n))) if (reach.has(x)) preds.get(x).push(n);
+  const succOf = (n) => blockSuccs(blocks.get(n));
+  const found = [];
+  const search = (nodes) => {
+    for (const c of sccsOf(nodes, succOf)) {
+      if (c.size === 1) { const [v] = c; if (!succOf(v).includes(v)) continue; }
+      const entries = [...c].filter((n) => n === entry || preds.get(n).some((p) => !c.has(p)));
+      if (entries.length > 1) found.push(c);
+      else if (c.size > 1) { const inner = new Set(c); inner.delete(entries[0]); search(inner); }
+    }
+  };
+  if (cycle) {
+    // the loop the structurer named; failing that, the largest cycle of all
+    const named = new Set([...cycle].filter((n) => reach.has(n)));
+    let best = named.size ? named : null;
+    if (!best) for (const c of sccsOf(reach, succOf)) {
+      if (c.size === 1) { const [v] = c; if (!succOf(v).includes(v)) continue; }
+      if (!best || c.size > best.size) best = c;
+    }
+    if (best) found.push(best);
+  } else search(reach);
+  let blocksIn = 0; let newEntry = entry;
+  for (const c of found) {
+    const v = newVar(); const id = `dispatch#${v}`;
+    const members = [...c]; const num = new Map(members.map((n, i) => [n, i + 1]));
+    const exits = []; const exitNum = new Map();
+    const goTo = (x) => {
+      if (num.has(x)) return [N.assign([N.name(v)], [N.num(num.get(x))])];
+      if (!exitNum.has(x)) { exits.push(x); exitNum.set(x, exits.length); }
+      return [N.assign([N.name(v)], [N.num(-exitNum.get(x))]), { type: 'Break' }];
+    };
+    const clauses = members.map((n) => {
+      const b = blocks.get(n); const t = b.term; const body = [...b.stmts];
+      if (t.kind === 'goto') body.push(...goTo(t.to));
+      else if (t.kind === 'branch') body.push({ type: 'If', clauses: [{ cond: t.cond, body: goTo(t.t) }], orelse: goTo(t.f) });
+      else body.push({ type: 'Return', values: t.values || [] });
+      return { cond: N.bin('==', N.name(v), N.num(num.get(n))), body };
+    });
+    const loop = { type: 'While', cond: { type: 'True' }, body: [{ type: 'If', clauses, orelse: null }] };
+    // the exits: a chain of tests on the state variable
+    let term;
+    if (!exits.length) term = { kind: 'return', values: [] };
+    else {
+      term = exits.length === 1 ? { kind: 'goto', to: exits[0] } : null;
+      if (!term) {
+        let nextId = exits[exits.length - 1];
+        for (let i = exits.length - 2; i >= 1; i--) {
+          const cid = `${id}#x${i + 1}`;
+          blocks.set(cid, { stmts: [], term: { kind: 'branch', cond: N.bin('==', N.name(v), N.num(-(i + 1))), t: exits[i], f: nextId } });
+          nextId = cid;
+        }
+        term = { kind: 'branch', cond: N.bin('==', N.name(v), N.num(-1)), t: exits[0], f: nextId };
+      }
+    }
+    blocks.set(id, { stmts: [loop], term });
+    // entries: each edge from outside the cycle first sets the state
+    const setter = new Map();
+    const setterFor = (x) => {
+      if (!setter.has(x)) { const sid = `${id}#e${num.get(x)}`; setter.set(x, sid); blocks.set(sid, { stmts: [N.assign([N.name(v)], [N.num(num.get(x))])], term: { kind: 'goto', to: id } }); }
+      return setter.get(x);
+    };
+    // predecessors as the graph stands now (an earlier cycle's exit chain may be one)
+    const now = new Map();
+    for (const [p, b] of blocks) for (const x of blockSuccs(b)) if (c.has(x)) { if (!now.has(x)) now.set(x, []); now.get(x).push(p); }
+    for (const n of members) for (const p of now.get(n) || []) {
+      if (c.has(p)) continue;
+      const t = blocks.get(p).term;
+      if (t.kind === 'goto' && t.to === n) t.to = setterFor(n);
+      if (t.kind === 'branch') { if (t.t === n) t.t = setterFor(n); if (t.f === n) t.f = setterFor(n); }
+    }
+    if (c.has(newEntry)) newEntry = setterFor(newEntry);
+    for (const n of members) blocks.delete(n);
+    blocksIn += members.length;
+  }
+  return { entry: newEntry, collapsed: found.length, blocks: blocksIn };
 }
 
 /**
