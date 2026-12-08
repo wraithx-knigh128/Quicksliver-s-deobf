@@ -22,8 +22,11 @@ const root = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
 const engineDir = path.join(root, 'api', '_engine', 'luraph');
 const fx = (n) => path.join(engineDir, 'fixtures', n);
 const registry = JSON.parse(fs.readFileSync(path.join(root, 'data/research/luraph-compat.json'), 'utf8'));
-const hasPython = spawnSync('python3', ['-V']).status === 0 && fs.existsSync(path.join(engineDir, 'deobf/bin/luau')) && fs.existsSync(path.join(engineDir, 'deobf/bin/luau-ast'));
-const skipPy = hasPython ? false : 'python3 or the vendored engine binaries are not available here';
+const pythonOk = spawnSync('python3', ['-V']).status === 0;
+const binsOk = fs.existsSync(path.join(engineDir, 'deobf/bin/luau')) && fs.existsSync(path.join(engineDir, 'deobf/bin/luau-ast'));
+const hasPython = pythonOk && binsOk;
+// say which one is missing: the engine is not distributed (api/_engine/luraph/NOTICE.md), so on a fresh checkout it is the binaries
+const skipPy = hasPython ? false : !pythonOk ? 'python3 is not installed here' : 'the Luraph engine binaries (api/_engine/luraph/deobf/bin/luau, luau-ast) are not installed: the engine is not distributed (api/_engine/luraph/NOTICE.md)';
 const hasEngineTree = fs.existsSync(path.join(engineDir, 'deobf', 'deob.py'));   // the engine itself is git-ignored and not distributed (Prompt XXXV); present only when an owner restored it
 const skipEngineTree = hasEngineTree ? false : 'the Luraph engine is not installed (not distributed: api/_engine/luraph/NOTICE.md). Restore it with tools/engines/restore-luraph.sh to run the engine-tree audit.';
 

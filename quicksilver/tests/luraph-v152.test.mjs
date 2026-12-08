@@ -56,7 +56,7 @@ const SAMPLES = [
 ].filter(Boolean);
 const realSample = SAMPLES.find((p) => { try { return fs.existsSync(p); } catch { return false; } });
 
-test('v15.2 peeler: real compressed sample -> decompressed inner Luraph-v15 VM (guarded)', { skip: !realSample }, () => {
+test('v15.2 peeler: real compressed sample -> decompressed inner Luraph-v15 VM (guarded)', { skip: realSample ? false : 'no compressed Luraph v15.2 sample is present (samples are kept locally only)' }, () => {
   const src = fs.readFileSync(realSample, 'latin1');
   const r = peelLuraphV152(src, deps, { timeMs: 240000 });
   assert.equal(r.ok, true, `peeled: ${r.blockers.join('; ')}`);
@@ -99,7 +99,7 @@ test('luraph.outer: runs only with the sandbox switched on, and replaces the wra
   assert.doesNotMatch(on.output, /setmetatable/, 'the wrapper is gone');
 });
 
-test('luraph.outer: real compressed sample — the inner VM is shown and the verdict stays "not deobfuscated" (guarded)', { skip: !realSample }, () => {
+test('luraph.outer: real compressed sample — the inner VM is shown and the verdict stays "not deobfuscated" (guarded)', { skip: realSample ? false : 'no compressed Luraph v15.2 sample is present (samples are kept locally only)' }, () => {
   const src = fs.readFileSync(realSample, 'latin1');
   const r = recoverSource(src, { nexus: true, sandbox: { enabled: true } });
   const step = (r.steps || []).find((s) => s.id === 'luraph.outer');

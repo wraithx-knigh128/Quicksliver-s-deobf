@@ -92,7 +92,7 @@ test('ironbrew1 lifter: an unresolved opcode is reported, never silently dropped
   ];
   const { source, stats } = liftPrototype({ cols: columns(rows), leafFor, meta: { params: 0, vararg: 0, nregs: 2 }, index: 0 });
   assert.equal(stats.unresolved, 1);
-  assert.match(source, /opcode 99: handler not resolved/, 'the gap is annotated in the output');
+  assert.match(source, /error\("IB1_UNRESOLVED: opcode 99: handler not resolved/, 'the gap is an explicit stop in the output');
 });
 
 test('ironbrew1 readable layer: registers, constants and a method call become developer-style Lua', () => {
@@ -115,7 +115,7 @@ function meta_(nregs) { return { params: 0, vararg: 0, nregs }; }
 
 // Guarded end-to-end check on the real authorised sample, when the decoded columns/leaves are present on disk.
 const DATA = process.env.IB1_T11_DATA;
-test('ironbrew1 lifter: real Test 11 main prototype (guarded; needs IB1_T11_DATA)', { skip: !DATA || !fs.existsSync(DATA) }, () => {
+test('ironbrew1 lifter: real Test 11 main prototype (guarded; needs IB1_T11_DATA)', { skip: !DATA ? 'IB1_T11_DATA is not set (the Test 11 sample is not in the repository)' : !fs.existsSync(DATA) ? `IB1_T11_DATA points to ${DATA}, which is not present` : false }, () => {
   const { cols, leaves, meta } = JSON.parse(fs.readFileSync(DATA, 'utf8'));
   const lf = (op) => { for (const L of leaves) if (op >= L.lo && op <= L.hi) return L; return null; };
   const { stats } = liftPrototype({ cols, leafFor: lf, meta, index: 0 });

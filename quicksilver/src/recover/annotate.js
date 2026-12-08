@@ -10,7 +10,7 @@
 // Cosmetic), named briefly. Everything else the run measured (what was recognised, each step, the VM profile, every unresolved item with what is
 // missing and its effect) is in `details`, which the results page and the Markdown report show; a long report never pushes the program down.
 
-import { recoveryStatus, statusHeader } from './provenance.js';
+import { recoveryStatus, statusHeader, ascii } from './provenance.js';
 
 const START = '-- QuickSilver recovery report';
 const END = '-- (end of report)';
@@ -181,7 +181,7 @@ export function buildReport({ detection, steps, confidence, adaptive, vm = null 
  * a caller knows of (statusHeader).
  */
 export function headerLines(report, extra = {}) {
-  return [`${START}: ${report.result}. Full analysis: the results page and the Markdown report.`, ...statusHeader(report.status, extra), END];
+  return [ascii(`${START}: ${report.result}. Full analysis: the results page and the Markdown report.`), ...statusHeader(report.status, extra), END];
 }
 
 /** The output with the report in front of it (or as it was, when there is nothing to report). */

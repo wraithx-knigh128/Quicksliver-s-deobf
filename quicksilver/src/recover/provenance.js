@@ -160,7 +160,10 @@ export function recoveryStatus({ steps = [], vm = null, report = null, detection
   return { exact, reconstructed, unresolved, cosmetic, protectionRemoved, summary, complete };
 }
 
-const clip = (t, n) => (t.length > n ? `${t.slice(0, n - 1).replace(/[\s,;:]+\S*$/, '')}…` : t);
+const clip = (t, n) => (t.length > n ? `${t.slice(0, n - 3).replace(/[\s,;:]+\S*$/, '')}...` : t);
+// the header is plain ASCII: it is written into the program's text, which the website shows as bytes (a curly quote would come out as a control
+// character), and a header must read the same in any editor
+export const ascii = (t) => String(t).replace(/[\u2018\u2019]/g, "'").replace(/[\u201c\u201d]/g, '"').replace(/[\u2013\u2014]/g, '-').replace(/\u2026/g, '...').replace(/[^\x09\x0a\x20-\x7e]/g, '?');
 const brief = (x) => (x.short === undefined ? x.what : x.short);
 
 /** One category of the header: its items named briefly, at most `max` of them; the full list is in the result. */
@@ -187,9 +190,9 @@ export function statusHeader(status, extra = {}) {
   const unres = status.unresolved.map(brief).concat(extra.unresolved || []);
   const cos = status.cosmetic.map(brief).concat(extra.cosmetic || []);
   // nothing of any kind (plain code): one line that says so, instead of four "none"s
-  if (![exact, recon, removed, unres, cos].some((l) => l.filter(Boolean).length) && !status.reconstructed.length) return [`-- ${status.summary}`];
+  if (![exact, recon, removed, unres, cos].some((l) => l.filter(Boolean).length) && !status.reconstructed.length) return [ascii(`-- ${status.summary}`)];
   return [
     `-- ${segment('Exact', exact)} | ${segment('Reconstructed', recon.concat(removed), 3 + removed.length)}`,
     `-- ${segment('Unresolved', unres, 2)} | ${segment('Cosmetic', cos, 2)}`,
-  ];
+  ].map(ascii);
 }

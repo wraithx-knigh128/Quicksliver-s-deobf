@@ -65,7 +65,7 @@ test('a Junkie script: the loader stub and the creator code are recovered as shi
   assert.ok(!S.exact.some((x) => /delivered|protected program/.test(x.what)), 'the protected program is never called recovered');
   // the four kinds in the code header, the cosmetic cleanup apart from the reconstruction
   const head = headerOf(r.output);
-  assert.match(head, /^-- Exact: Junkie’s loader, exactly as supplied \(14 stages labelled\)/m);
+  assert.match(head, /^-- Exact: Junkie's loader, exactly as supplied \(14 stages labelled\)/m);
   assert.match(head, /^-- Unresolved: the program Junkie delivers \(payload unavailable\).* \| Cosmetic: 4 branding or boilerplate items removed$/m);
 });
 

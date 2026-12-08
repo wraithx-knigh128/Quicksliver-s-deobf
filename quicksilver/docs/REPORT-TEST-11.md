@@ -182,3 +182,20 @@ general decompiler is not meant to structure. The honest consequence: for Luraph
 for this IronBrew-1 sample the decoder exposes one anti-tamper prototype, so QuickSilver reconstructs that prototype cleanly and reports the rest as
 requiring dynamic interpretation. Consistent *backend*, different *decoder surface* — demonstrated, not asserted. (`src/recover/ironbrew1-bytecode.js`
 holds the bytecode-translation experiment that produced the measurement in point 2.)
+
+
+## Addendum: the extractor mismatch, reproduced with controlled fixtures
+
+On the real file, the website extractor produced 31 lines, while the harness above produced 1,147, and the captured column values differed.
+It was not traced before the sample was lost. Two mechanisms that give exactly that pattern were reproduced on this project's own generated
+VMs (`tests/regvm-layouts.test.mjs`). Each is now handled. Neither can be confirmed as *the* cause without the file.
+
+1. **The opcode decoded after the fetch** (`local OP = OPS[PC]; OP = OP - d`). The old extractor read the stored value raw, so every
+   instruction selected the wrong handler. It still reported "14 of 14 instructions lifted" and delivered a program that did nothing. The
+   decode is now replayed from the loop's own prologue. A capture whose opcodes do not select the handlers (< 90%), or whose jumps leave the
+   program, is refused with the numbers.
+2. **Self-modifying opcode slots** (the `yk` opcode-rewrite anti-tamper noted in §3 above). A handler that writes to the instruction data is
+   detected. Its instructions are written as explicit `error("IB1_UNRESOLVED: …")` stops with the reason. They are never lifted from the
+   stored value, and never dropped. Before this change, an unresolved instruction became a comment, which was lost in the later passes.
+
+See `docs/REPORT-DEVIRT-JUNKIE.md` §2–§3 for the measured before/after, and `docs/KNOWN-ISSUES.md` #133.

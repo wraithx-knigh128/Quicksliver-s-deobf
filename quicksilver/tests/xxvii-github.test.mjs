@@ -304,7 +304,7 @@ test('premium: a deployment that requires a licence but has no key fails closed'
 
 // ---- live (opt-in) --------------------------------------------------------------------------------------------------------------------
 
-test('github live: a public file is read from raw.githubusercontent.com and classified (QS_LIVE_GITHUB=1)', { skip: process.env.QS_LIVE_GITHUB !== '1' }, async () => {
+test('github live: a public file is read from raw.githubusercontent.com and classified (QS_LIVE_GITHUB=1)', { skip: process.env.QS_LIVE_GITHUB !== '1' ? 'live network test: set QS_LIVE_GITHUB=1 to run it (the suite is offline by default)' : false }, async () => {
   const h = createHandler({ env: {} });
   const ok = await call(h, { url: 'https://github.com/wraithx-knigh128/Gtimcrow/blob/main/message.txt' });
   assert.equal(ok.body.ok, true, ok.body.message);

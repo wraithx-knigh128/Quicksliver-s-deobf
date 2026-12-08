@@ -89,6 +89,8 @@ test('the report only repeats what the run measured; the header stays four lines
   const head = headerOf(r.output);
   assert.equal(head.trimEnd().split('\n').length, 4, 'the code header is four lines');
   assert.ok(head.split('\n').every((l) => l.length <= 320), 'header lines stay bounded');
+  // eslint-disable-next-line no-control-regex
+  assert.doesNotMatch(head, /[^\x09\x0a\x20-\x7e]/, 'the header is plain ASCII (the website shows the program as bytes)');
   // the header never holds the long sentences: the program starts right after it
   assert.equal(r.output.slice(head.length).replace(/^\n+/, ''), recover(sample('zenfus__s06_combined__default.lua'), { annotate: false }).output);
 });

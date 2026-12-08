@@ -586,7 +586,7 @@ const WORKFLOW = [
   { name: 'Hercules virtual machine (committed fixture)', file: path.join(corpus, 'obfuscated/hercules/s03_encoded_strings__mod-virtual_machine.lua'),
     bar: [/Hercules/, /Confidence \d+% \((high|medium)\)/], out: [/Hello, QuickSilver!/, /for index, item in ipairs/], notOut: [/BcToState|WrapState/] },
   { name: 'Hercules heavy preset (committed fixture): without the sandbox the strings stay encoded, and the page says so', file: path.join(corpus, 'obfuscated/hercules/s07_roblox_style__heavy.lua'),
-    bar: [/Hercules/, /Confidence \d+% \((low|minimal|medium)\)/], out: [/Sandboxed evaluation is off|sandboxed evaluation is not enabled/], notOut: [/Tamper Detected/] },
+    bar: [/Hercules/, /Confidence \d+% \((low|minimal|medium)\)/], out: [/-- Unresolved: /], details: [/Sandboxed evaluation is off|sandboxed evaluation is not enabled/], notOut: [/Tamper Detected/] },
   { name: 'Hercules 1.5 coin-flip guard', file: path.join(corpus, 'obfuscated/hercules-1.5/s04_control_flow__mod-control_flow.lua'),
     bar: [/Hercules/], out: [/collatz/], notOut: [/math\.random\(0, 1\)/, /local executed/] },
   { name: 'a packer over Hercules: the page says it did not read the computed text, and what to do', file: path.join(corpus, 'obfuscated/mixed/s03_encoded_strings__hercules-light+base64.lua'),
@@ -596,11 +596,11 @@ const WORKFLOW = [
   { name: 'SnowVeil v1 (local sample, not stored)', file: path.join(root, 'local/snowveil/sample2.lua'), optional: true,
     bar: [/SnowVeil 1/, /Still protected by a virtual machine/], out: [/not recovered|still present/] },
   { name: 'Obscura 1.1.0 plain VM build (committed fixture): without the sandbox it is profiled and the page offers the sandbox', file: path.join(corpus, 'obfuscated/obscura-1.1.0/s01_minify_basic__vm.lua'),
-    bar: [/Obscura/, /Recover with sandbox/], out: [/NOT lifted back to source/, /switch on sandboxed evaluation/] },
+    bar: [/Obscura/, /Recover with sandbox/], out: [/-- Unresolved: the obscura VM program \(not lifted\)/], details: [/NOT lifted back to source/, /switch on sandboxed evaluation/] },
   { name: 'LuaXen AST stage (committed fixture): numbers evaluated and the state loops rebuilt without the sandbox', file: path.join(corpus, 'obfuscated/luaxen/s02_renamed_vars__ast.lua'),
     bar: [/LuaXen/], out: [/addItem/, /totalWeight/], notOut: [/while 0\.\d+ do/, /state ==/] },
   { name: 'a script that only downloads its program (written for the tests): the page says the program is not in the file', file: path.join(corpus, 'classes/remote-loader.lua'),
-    bar: [/Confidence \d+% \((low|minimal)\)/], out: [/THE PROGRAM IS NOT IN THIS FILE/, /example\.invalid/, /^-- Unresolved: code fetched when the script runs/m], details: [/does not fetch it/] },
+    bar: [/Confidence \d+% \((low|minimal)\)/], out: [/THE PROGRAM IS NOT IN THIS FILE/, /example\.invalid/, /-- Unresolved: code fetched when the script runs/], details: [/does not fetch it/] },
   { name: 'RBXLuaObfuscator (local fixture, not stored)', file: path.join(corpus, 'obfuscated-local/rbxlua/s03_encoded_strings__default.lua'), optional: true,
     bar: [/RBXLuaObfuscator/], out: [/Hello, QuickSilver!/], notOut: [/TK_AND/] },
 ];
@@ -626,8 +626,8 @@ for (const w of WORKFLOW) {
 for (const w of [
   { name: 'Obscura 1.1.0 level 3', file: 'obfuscated/obscura-1.1.0/s03_encoded_strings__level-3.lua', before: /Sandboxed evaluation is off|sandboxed evaluation is not enabled/, out: /Hello, QuickSilver!/, notOut: /getgenv|CFF Error|math\.floor\(\d+\)/ },
   // the code header is four lines (result; Exact | Reconstructed; Unresolved | Cosmetic; end): the VM's own sentence is in the inspector's analysis details
-  { name: 'Obscura 1.1.0 plain VM build', file: 'obfuscated/obscura-1.1.0/s01_minify_basic__vm.lua', before: /the constants are encrypted; switch on sandboxed evaluation/, out: /^-- Exact: [\s\S]*"primes: "[\s\S]*gcd\(84, 36\)/m, notOut: /NOT lifted|Obscura VM \[/, page: /lifted back to source from its bytecode/ },
-  { name: 'Obscura 1.1.0 hardened VM build', file: 'obfuscated/obscura-1.1.0/s01_minify_basic__vm-max.lua', before: /the constants are encrypted; switch on sandboxed evaluation/, out: /^-- Unresolved: the obscura VM program \(not lifted\)[\s\S]*"primes: "/m, notOut: /the constants are encrypted/, page: /Virtual machine, NOT lifted back to source[\s\S]*Virtual machine \(not lifted\)[\s\S]*Strings the program uses/ },
+  { name: 'Obscura 1.1.0 plain VM build', file: 'obfuscated/obscura-1.1.0/s01_minify_basic__vm.lua', before: /the constants are encrypted; switch on sandboxed evaluation/, out: /-- Exact: [\s\S]*"primes: "[\s\S]*gcd\(84, 36\)/, notOut: /NOT lifted|Obscura VM \[/, page: /lifted back to source from its bytecode/ },
+  { name: 'Obscura 1.1.0 hardened VM build', file: 'obfuscated/obscura-1.1.0/s01_minify_basic__vm-max.lua', before: /the constants are encrypted; switch on sandboxed evaluation/, out: /-- Unresolved: the obscura VM program \(not lifted\)/, notOut: /the constants are encrypted/, page: [/Virtual machine, NOT lifted back to source[^\n]*Constants it uses: "primes: "/, /Virtual machine \(not lifted\)[\s\S]*Strings the program uses/] },
   { name: 'a program stored as an array of numbers', file: 'classes/numeric-array-loader.lua', before: /loader whose text is computed/, out: /hello from the payload/, notOut: /loader whose text is computed/ },
   { name: 'a packed script', file: 'obfuscated/mixed/s03_encoded_strings__hercules-light+base64.lua', before: /loader whose text is computed/, out: /Hello, QuickSilver!/, notOut: /loader whose text is computed/ },
   { name: 'Hercules heavy preset', file: 'obfuscated/hercules/s07_roblox_style__heavy.lua', before: /Sandboxed evaluation is off|sandboxed evaluation is not enabled/, out: /GetService\("Players"\)/, notOut: /Tamper Detected/ },
@@ -636,18 +636,19 @@ for (const w of [
     const { page, ctx } = await newPage();
     await loadFile(page, path.join(corpus, w.file));
     await page.click('#act-recover'); await idle(page);
-    assert.match(await page.textContent('#out-body'), w.before);
+    // what stops the reading without the sandbox is in the inspector's analysis details (the code header is four lines)
+    assert.match(await page.textContent('#inspector'), w.before);
     await page.click('#resultbar button:has-text("Recover with sandbox")');
     await page.waitForSelector('.modal');
     await page.click('.modal button:has-text("Allow")');
     await idle(page);
     await page.waitForFunction(() => /sandbox: on/.test(document.querySelector('#st-sandbox').textContent));
     // the recovery runs again with the sandbox on: wait for the result that replaces the one without it
-    await page.waitForFunction((t) => document.querySelector('#act-cancel').hidden && !new RegExp(t).test(document.querySelector('#out-body').textContent), w.before.source, { timeout: 90_000 });
+    await page.waitForFunction((t) => document.querySelector('#act-cancel').hidden && !new RegExp(t).test(document.querySelector('#inspector').textContent), w.before.source, { timeout: 90_000 });
     const out = await page.textContent('#out-body');
     assert.match(out, w.out);
     assert.doesNotMatch(out, w.notOut);
-    if (w.page) assert.match(await page.textContent('body'), w.page);
+    for (const re of [].concat(w.page || [])) assert.match(await page.textContent('body'), re);
     await ctx.close();
   });
 }
@@ -1698,7 +1699,9 @@ test('XXIX Deobfuscate: MoonSec V3 is rebuilt by its server engine after the per
   assert.equal(await page.getAttribute('#deob-result .facet[data-facet=unverified]', 'data-value'), 'true');
   const code = await page.textContent('#deob-result .res-code');
   assert.match(code, /local Players = game:GetService\("Players"\)/);
-  assert.match(code, /rebuilt by a server engine \(moonsec-v3; GPL-3\.0\)/);
+  // the code header names the four kinds; the engine's own sentence is in the page's analysis details
+  assert.match(code, /-- Exact: the moonsec_v3 VM program/);
+  assert.match(await page.textContent('#deob-result'), /rebuilt by a server engine \(moonsec-v3; GPL-3\.0\)/);
   assert.match(await page.textContent('#deob-result'), /rebuilt by the server engine moonsec-v3 \(GPL-3\.0, isolation: namespaces\)/);
   assert.equal(await page.getAttribute('#stage-rail li[data-stage=vm]', 'class'), 'done');
   assert.deepEqual(problems, []);
@@ -1741,7 +1744,7 @@ test('XXIX Deobfuscate: a Prometheus VM build that QuickSilver leaves partial is
   assert.equal(posts[0].engine, 'prometheus-vm');
   assert.match(await page.textContent('#deob-result .verdict'), /behaviourally validated/i);
   assert.match(await page.textContent('#deob-result'), /used because it behaved like the script in the sandbox/);
-  assert.match(await page.textContent('#deob-result .res-code'), /lifted to Lua by a server engine \(prometheus-vm; MIT\)/);
+  assert.match(await page.textContent('#deob-result'), /lifted to Lua by a server engine \(prometheus-vm; MIT\)/);
   assert.deepEqual(problems, []);
   await ctx.close();
 });

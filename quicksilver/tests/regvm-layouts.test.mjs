@@ -168,6 +168,25 @@ test('a nested function whose upvalues are not the parent’s registers or upval
   assert.match(v.source, /__ib1_resolve_child\(/);
 });
 
+test('a handler that rewrites the instruction data (a self-modifying opcode slot) is not lifted: it stays an explicit IB1_UNRESOLVED stop', () => {
+  // Test 11's VM rewrites opcode slots at run time (docs/REPORT-TEST-11.md). A static capture reads the stored value, so such an instruction is
+  // never lifted as if the stored value were the one dispatched. It must not vanish either: a comment would be lost in the later passes, and a
+  // loop whose step disappeared would run forever. It is an explicit stop that raises with the reason.
+  const vm = buildRegVm(SUM, { seed: 5 });
+  const src = vm.source.replace(/(\n\s*)(R\[\w+\[\w+\]\] = R\[\w+\[\w+\]\] \+ R\[\w+\[\w+\]\])/, '$1$2; C1[PC] = C1[PC]');
+  assert.notEqual(src, vm.source);
+  assert.equal(run(src), 'sum: 55\n', 'the patched VM still works');
+  const v = lift(src).vms[0];
+  assert.deepEqual(v.stats.unresolvedReasons, { 'the handler writes to the instruction data (C1[PC])': 2 });
+  assert.match(v.source, /error\(\s*"IB1_UNRESOLVED: opcode \d+: not lifted, the handler writes to the instruction data \(C1\[PC\]\) \(instruction \d+\)"\s*\)/);
+  assert.match(run(`${v.source}\nproto_0()`), /^ERROR .*IB1_UNRESOLVED: opcode \d+: not lifted, the handler writes to the instruction data/);
+  // through the website pipeline: the stop survives every later pass, and the header lists it as unresolved
+  const r = recoverSource(src, { nexus: true });
+  assert.equal((r.output.match(/IB1_UNRESOLVED/g) || []).length, 2);
+  assert.match(r.output, /^-- Unresolved: 2 instructions not lifted/m);
+  assert.match(run(r.output), /IB1_UNRESOLVED/);
+});
+
 test('reading the bytecode never runs an instruction, in any layout (the first instruction prints)', () => {
   for (const base of layouts()) {
     const vm = buildRegVm(PRINT_FIRST, { ...base, seed: 8 });

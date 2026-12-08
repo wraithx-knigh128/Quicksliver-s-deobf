@@ -242,8 +242,8 @@ export function liftPrototype({ cols, leafFor, meta, index = 0, constants = null
   for (let i = 1; i < n; i++) {
     const op = yf[i];
     const leaf = leafFor(op);
-    if (!leaf) { stats.unresolved++; why('no handler for the opcode'); insts[i] = { body: [commentStmt(`opcode ${op}: handler not resolved`)], term: null }; continue; }
-    if (leaf.problem) { stats.unresolved++; why(leaf.problem); insts[i] = { body: [commentStmt(`opcode ${op}: not lifted, ${leaf.problem}`)], term: null }; continue; }
+    if (!leaf) { stats.unresolved++; why('no handler for the opcode'); insts[i] = { body: [unresolvedStmt(i, `opcode ${op}: handler not resolved`)], term: null }; continue; }
+    if (leaf.problem) { stats.unresolved++; why(leaf.problem); insts[i] = { body: [unresolvedStmt(i, `opcode ${op}: not lifted, ${leaf.problem}`)], term: null }; continue; }
     let ast;
     try {
       ast = parse(renderLeaf(leaf.text, i, cols, pcShift));
@@ -251,7 +251,7 @@ export function liftPrototype({ cols, leafFor, meta, index = 0, constants = null
       why(/@operand-not-a-literal/.test(String(e.message)) || /@operand-not-a-literal/.test(renderLeaf(leaf.text, i, cols, pcShift)) ? 'an operand is a table or a function, not a literal' : 'the handler text does not parse once its operands are filled in');
       stats.unresolved++;
       parseErrors.push(`pc ${i} op ${op}: ${e.message}`);
-      insts[i] = { body: [commentStmt(`opcode ${op}: ${leaf.text.replace(/\s+/g, ' ').slice(0, 80)}`)], term: null };
+      insts[i] = { body: [unresolvedStmt(i, `opcode ${op}: the handler could not be read with its operands (${leaf.text.replace(/\s+/g, ' ').slice(0, 80)})`)], term: null };
       continue;
     }
     const { body, term } = transformBody(ast.body, i, i + 1, { kget, readable, jumpBias });
@@ -641,9 +641,13 @@ function copyPropBlock(stmts, term, liveOut, captured = new Set()) {
   return out.filter((_, i) => !deleted.has(i));
 }
 
-function commentStmt(text) {
-  // represented as a call to a no-op marker so the printer renders it; rendered specially in emitFunction
-  return { type: 'CallStmt', call: { type: 'Call', fn: { type: 'Name', name: '__ib1_note' }, args: [{ type: 'String', value: text }] } };
+/**
+ * An instruction that was not lifted. It is kept as an explicit stop, `error("IB1_UNRESOLVED: …")`, not as a comment: a comment is lost in the
+ * later passes, and the instruction would vanish without trace (a loop whose step was not lifted would become an endless loop). Reaching the
+ * stop raises with the reason, like Luraph's LURAPH_UNRECOVERED; nothing is guessed in its place.
+ */
+function unresolvedStmt(pc, text) {
+  return { type: 'CallStmt', call: { type: 'Call', fn: { type: 'Name', name: 'error' }, args: [{ type: 'String', value: `IB1_UNRESOLVED: ${text} (instruction ${pc})` }] } };
 }
 
 function annotateClosures(body, stats) {
