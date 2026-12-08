@@ -164,3 +164,29 @@ test('pipeline: a script with no dispatcher gets no ironbrew1.vm step, and the s
   const off = recover(`-- this file was generated using ironbrew1\n${vm.source}`, { annotate: false, ironbrew1Vm: false });
   assert.equal(off.steps.some((s) => s.id === 'ironbrew1.vm'), false);
 });
+
+// ---- the same comparison on real Lua 5.1 (reference oracle; skipped, never passed, when it is not configured) -------------------------------
+
+import { available as oracleAvailable, runLua, stopOracle } from './helpers/lua-oracle.mjs';
+
+test('behaviour on PUC Lua 5.1: each lifted program prints what its VM prints, the VM and the lift both run by the reference runtime', { skip: oracleAvailable ? false : 'QS_LUA_PYTHON is not set (reference Lua unavailable)' }, async () => {
+  try {
+    for (const P of [SUM_PROGRAM, TABLE_PROGRAM]) {
+      for (const seed of [2, 5]) {
+        const vm = buildIb1Vm(P.program, P.constants, { seed, names: seed % 2 ? ADVERSARIAL : {} });
+        const ref = await runLua(vm.source, 'lua51');
+        assert.ok(ref.ok, ref.error);
+        assert.match(ref.stdout, /sum: 55|12\n/, 'the reference run printed the program’s output');
+        const lifted = liftIronBrew1(parse(vm.source)).vms[0].source;
+        const got = await runLua(`${lifted}\nproto_0()`, 'lua51');
+        assert.ok(got.ok, got.error);
+        assert.equal(got.stdout, ref.stdout, `seed ${seed}`);
+        // and the program the website delivers (report, renaming and clean-up included)
+        const site = recoverSource(`-- this file was generated using ironbrew1\n${vm.source}`, { nexus: true }).output;
+        const viaSite = await runLua(site, 'lua51');
+        assert.ok(viaSite.ok, viaSite.error);
+        assert.equal(viaSite.stdout, ref.stdout, `seed ${seed}: delivered program`);
+      }
+    }
+  } finally { stopOracle(); }
+});

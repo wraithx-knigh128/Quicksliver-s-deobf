@@ -10,8 +10,10 @@ The following were never done:
 - contacting the Junkie delivery endpoint;
 - committing output made from a private sample.
 
-The only third-party code that ran is a file's own **deserialiser**, in QuickSilver's sandbox, which has no network, no files and a time and fuel
-budget. It was stopped before the first VM instruction.
+No third-party sample was available in this round (see §5). On a real file, the only code the new IronBrew 1 step runs is the file's own
+**deserialiser**. It runs in QuickSilver's sandbox, which has no network, no files and a time and fuel budget, and it is stopped before the
+first VM instruction. The tests also run whole programs in the same sandbox to compare behaviour. Those programs are this project's own:
+the generated VMs and the synthetic Junkie script.
 
 ## Summary
 
@@ -64,8 +66,12 @@ budget. It was stopped before the first VM instruction.
 
    The report header names each item in two to four short lines. The full wording, with what is missing and its effect for each
    unresolved item, is in the result, on the page ("What the output is made of") and in the Markdown export.
-6. **Regression.** Full unit suite: 0 failures (numbers in §6). The new suites pass:
-   - 12 IronBrew 1 tests, which include behavioural equivalence over 6 builds each;
+6. **Regression.** Results (§6):
+   - full unit suite with the reference Lua runtimes: 1,527 tests, **0 fail**;
+   - browser e2e: 92 tests, **0 fail**.
+
+   The new suites pass:
+   - 13 IronBrew 1 tests, which include behavioural equivalence over 6 builds each in the sandbox, and on PUC Lua 5.1;
    - 8 status tests;
    - 13 Junkie tests.
 
@@ -260,14 +266,24 @@ The cleanup is idempotent. The cleaned program prints what the original printed,
 
 | Suite | Result |
 |---|---|
-| `tests/ib1-devirt.test.mjs` (new) | 12 pass: identify, opcodes, roles (adversarial names, collisions), capture without execution, behaviour over 6 + 6 builds, closure marked, unsupported shape refused, 3 pipeline tests |
+| `tests/ib1-devirt.test.mjs` (new) | 13 pass. Covers identify, opcodes, roles (adversarial names, collisions), capture without execution, behaviour over 6 + 6 builds in the sandbox, closure marked, unsupported shape refused, 3 pipeline tests, and **behaviour on PUC Lua 5.1**: the VM, the lift and the delivered program are all run by the reference runtime. That test skips when the oracle is not configured |
 | `tests/provenance.test.mjs` (new) | 8 pass |
 | `tests/junkie-cleanup.test.mjs` | 13 pass, including the end-to-end `loadstring(HttpGet(<Junkie public download>))` |
-| Full unit suite (`npm test`), IronBrew 1 step only, before the status work | 1,518 tests, **972 pass, 0 fail**, 546 skipped (material not in this environment) |
-| Full unit suite, with the status work | 1,525 tests, **979 pass, 0 fail**, 546 skipped |
-| Report-text suites, re-run after the last classification change (provenance, ib1-devirt, annotate, junkie, nexus, formats-ix/x, test11) | 162 tests, 158 pass, 0 fail, 4 skipped |
+| **Full unit suite with the reference Lua runtimes** (`QS_LUA_PYTHON=.runtime/venv/bin/python npm test`; Lua 5.1–5.4 and LuaJIT through `lupa`, installed by `tools/runtime/setup.sh`) | 1,527 tests, **1,451 pass, 0 fail**, 76 skipped |
+| Full unit suite without the oracle (`npm test`) | 1,526 tests, 980 pass, **0 fail**, 546 skipped (470 of them need the oracle) |
+| **Browser e2e** (`npm run test:e2e`, Chromium) | 92 tests, **83 pass, 0 fail**, 9 skipped |
 
-The suite is run with `--test-concurrency=1`. The skips are guarded tests whose private samples or optional runtimes are not here (#136).
+All 76 remaining unit skips name what they need. Each is one of:
+- a private sample that is not in this environment (#136);
+- a vendored engine that is not distributed (Luraph engine, the python3 engine binaries);
+- a fixture that must be generated locally because its licence forbids committing it (Colisseum, AztupBrew, XFuscator, Vault, rbxlua).
+
+The 9 e2e skips are 3 local samples and 6 Reconstruct-tab tests that need the Luraph engine.
+
+**A failure the e2e suite caught and that was fixed.** The first version of the status put every item in full into the report header.
+That added 13 lines, which pushed the end of a lifted Obscura program out of the code viewer's rendered window, so the Obscura plain-VM
+workflow failed. The header now names each item briefly (two to four lines). The full wording is in the result, on the page and in the
+Markdown export. A unit test keeps the header short.
 
 ## 7. Remaining work
 
@@ -281,5 +297,4 @@ The suite is run with `--test-concurrency=1`. The skips are guarded tests whose 
 2. IronBrew 1: support the two other dispatcher shapes once a sample of each exists.
 3. Per-node provenance, so recovered and reconstructed text can be marked line by line (#135).
 4. From the previous milestone, not done in this round:
-   - the Discord bot as a thin frontend on the same `deobfuscate()` (#176), waiting on the go-ahead asked for in `docs/REPORT-OMEGA-NEXUS.md`;
-   - a browser e2e run on this branch.
+   - the Discord bot as a thin frontend on the same `deobfuscate()` (#176), waiting on the go-ahead asked for in `docs/REPORT-OMEGA-NEXUS.md`.
