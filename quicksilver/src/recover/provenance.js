@@ -16,10 +16,12 @@
 // Everything here is read off the steps that ran and what they reported; nothing is inferred from the output text.
 
 const VM_STEP = /(?:^|\.)(?:vm\d*|bvm|vmify|program\d*|engine)$|^ironbrew2$|^layers$|^hercules\.self$|^luaobf\.program$/;
-const DECODE_STEP = /^(?:evaluate|fold|constants\.inline|strtable|charlist|bit32id|mba|metaarith|volt\.constants|moonveil\.(?:constants|join|unbox|cells|container)|prometheus\.joiner|xfuscator|webs|keyword\.repair)/;
+const DECODE_STEP = /^(?:evaluate|fold|regions|constants\.inline|strtable|charlist|bit32id|mba|metaarith|volt\.constants|moonveil\.(?:constants|join|unbox|cells|container)|prometheus\.joiner|xfuscator)/;
+const KEYWORD_STEP = /^keyword\.repair$/;
+const WEBS_STEP = /^webs$/;
 const LAYER_STEP = /^(?:unwrap|luaq\.layers|luraph\.outer|layers)$/;
-const FLOW_STEP = /^(?:simplify|stable|whileonce|loops\.raise|dataflow|regions|moonveil\.cff|uninline|varargs|tidy|orphans|prometheus\.orphans|adaptive)/;
-const FORM_STEP = /^idioms\./;
+const FLOW_STEP = /^(?:simplify|stable|whileonce|loops\.raise|dataflow|moonveil\.cff|varargs|tidy|orphans|prometheus\.orphans|adaptive)/;
+const FORM_STEP = /^(?:idioms\.|uninline)/;
 const RENAME_STEP = /^rename/;
 const PROTECTION_STEP = /antitamper|guard|sanity|coinguard|^prometheus\.(?:env|environment|proxify)|^colisseum|^obscura\.guards|^zartha\.(?:guards|repair)/;
 
@@ -57,6 +59,15 @@ export function recoveryStatus({ steps = [], vm = null, report = null, detection
       if (st.unresolved) unresolved.push({ what: plural(st.unresolved, 'instruction'), missing: 'no handler explained these opcodes', effect: 'marked in place; the code around them may be incomplete', where: 'marked in place' });
       if (st.structured === false) unresolved.push({ what: 'structured control flow', missing: 'the jumps do not nest into if/while blocks', effect: 'the lifted function uses labels and goto', where: 'the lifted function' });
     }
+  } else if (vmSteps.some((s) => s.id === 'luraph.vm')) {
+    // Luraph v15: the file's decoders ran in the sandbox up to the interpreter; each reached instruction was read through its handler
+    const lv = vmSteps.find((s) => s.id === 'luraph.vm');
+    const d = (lv && lv.detail) || {};
+    recovered.push({ what: `the Luraph v15 VM program: ${d.reached != null && d.codeLength ? `${d.reached} of ${d.codeLength} instructions reached and` : 'its instructions'} read through the handler each opcode selects${d.constants ? `, ${plural(d.constants, 'constant')} decoded by the file’s own decoder` : ''}`, from: ['luraph.vm'], exact: true });
+    reconstructed.push({ what: 'statements, expression nesting and control flow, rebuilt from the instructions; they follow the handlers but are not the original wording', from: ['luraph.vm'] });
+    if (d.stops) unresolved.push({ what: `${plural(d.stops, 'place')} where the next instruction or a decryption key is computed from program data`, missing: 'the jump target or key exists only while the program runs (runtime-keyed); reading it would mean running the VM interpreter, which QuickSilver does not do', effect: 'marked LURAPH_UNRECOVERED in the output; the code that would follow is not lifted', where: 'marked in place' });
+    if (d.closuresUnrecovered) unresolved.push({ what: plural(d.closuresUnrecovered, 'nested function'), missing: 'its body could not be lifted through the file’s own closure maker', effect: 'the site raises an explicit LURAPH_UNRECOVERED error instead of running made-up code', where: 'marked in place' });
+    if (d.codeLength && d.reached != null && d.reached < d.codeLength) unresolved.push({ what: `${d.codeLength - d.reached} of ${d.codeLength} instructions`, missing: 'not reached by static discovery (behind a runtime-keyed stop, or dead code)', effect: 'not in the output', where: null });
   } else if (vm && vm.kind && !vm.lifted) {
     unresolved.push({ what: `the ${vm.kind} VM program`, missing: 'the interpreter was recognised but its program could not be lifted', effect: 'the interpreter is still in the output and its program is not readable source', where: 'the VM' });
   }
@@ -65,7 +76,9 @@ export function recoveryStatus({ steps = [], vm = null, report = null, detection
   const layers = changedBy(steps, LAYER_STEP).filter((s) => !(vm && vm.lifted && VM_STEP.test(s.id)));
   if (layers.length) recovered.push({ what: `${plural(total(layers) || layers.length, 'inner code layer')} decoded from the file (the code inside is the file’s own)`, from: ids(layers), exact: true });
   const decoded = changedBy(steps, DECODE_STEP);
-  if (decoded.length) recovered.push({ what: `${plural(total(decoded), 'string or number value')} computed back from the file’s own data (decryption calls, string tables, arithmetic)`, from: ids(decoded), exact: true });
+  if (decoded.length) recovered.push({ what: `${plural(total(decoded), 'string or number value')} computed back from the file’s own data (decryption calls, string tables, constant arithmetic)`, from: ids(decoded), exact: true });
+  const keywords = changedBy(steps, KEYWORD_STEP);
+  if (keywords.length) recovered.push({ what: `${plural(total(keywords), 'place')} where the generator renamed a Lua keyword, restored`, from: ids(keywords), exact: true });
 
   // ---- what QuickSilver chose -----------------------------------------------------------------------------------------------------------------
   const flow = changedBy(steps, FLOW_STEP);
@@ -74,6 +87,8 @@ export function recoveryStatus({ steps = [], vm = null, report = null, detection
     if (!(vm && vm.lifted)) recovered.push({ what: 'the program’s own statements, once the obfuscation around them was removed', from: ids(flow), exact: false });
     reconstructed.push({ what: `control flow simplified (${plural(total(flow), 'change')}: dead branches, flattened dispatch, temporaries)`, from: ids(flow) });
   }
+  const webs = changedBy(steps, WEBS_STEP);
+  if (webs.length) reconstructed.push({ what: `${plural(total(webs), 'register')} whose unrelated values were split into separate variables (a VM reuses registers; the variables are QuickSilver’s)`, from: ids(webs) });
   const forms = changedBy(steps, FORM_STEP);
   if (forms.length) reconstructed.push({ what: `statement forms chosen for readability (${plural(total(forms), 'change')}: for loops, method calls, function declarations, boolean idioms)`, from: ids(forms) });
   const renamed = changedBy(steps, RENAME_STEP);

@@ -84,6 +84,16 @@ test('names, layout and simplified flow are reconstructed, never "recovered"; de
   assert.ok(!S.reconstructed.some((x) => /statement forms/.test(x.what)), 'a skipped step claims nothing');
 });
 
+test('Luraph v15: the lifted part is recovered; runtime-keyed stops, unlifted closures and unreached instructions are unresolved', () => {
+  const S = recoveryStatus({ steps: [{ id: 'luraph.vm', status: 'applied', changed: 900, detail: { reached: 900, codeLength: 1000, constants: 40, stops: 3, closuresUnrecovered: 2 } }] });
+  assert.ok(S.recovered.some((x) => /Luraph v15 VM program: 900 of 1000 instructions reached/.test(x.what)));
+  const keyed = S.unresolved.find((x) => /3 places where the next instruction or a decryption key is computed from program data/.test(x.what));
+  assert.ok(keyed && /runtime-keyed/.test(keyed.missing) && /LURAPH_UNRECOVERED/.test(keyed.effect));
+  assert.ok(S.unresolved.some((x) => /2 nested functions/.test(x.what)));
+  assert.ok(S.unresolved.some((x) => /100 of 1000 instructions/.test(x.what)));
+  assert.equal(S.complete, false);
+});
+
 test('a VM that was recognised but not lifted is unresolved', () => {
   const S = recoveryStatus({ steps: [], vm: { kind: 'luraph', lifted: false } });
   assert.ok(S.unresolved.some((x) => /the luraph VM program/.test(x.what) && /interpreter is still in the output/.test(x.effect)));
