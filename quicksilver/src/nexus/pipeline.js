@@ -44,7 +44,7 @@ export const NEXUS_DEFAULTS = Object.freeze({
 // not in the input's code. Prompt XXVII: every VM lifter belongs here; with only the first eight listed, NEXUS marked the lifted programs of Zartha,
 // AzureVM, FusGato and LuaXen "inconsistent" (their global names are encrypted in the input) and the site reported them as not deobfuscated.
 const REBUILDS = new Set(['ironbrew2', 'hercules.vm', 'moonveil.vm', 'moonveil.vm21', 'moonveil.constants', 'charlist', 'layers', 'prometheus.vmify', 'prometheus.bvm', 'evaluate',
-  'zartha.vm', 'azurevm.vm', 'obscura.vm', 'fusgato.vm', 'vault.vm', 'realobfuscator.vm', 'ironbrikked.vm', 'volt.constants', 'luraph.outer', 'luraph.vm']);
+  'zartha.vm', 'azurevm.vm', 'obscura.vm', 'fusgato.vm', 'vault.vm', 'realobfuscator.vm', 'ironbrikked.vm', 'volt.constants', 'luraph.outer', 'luraph.vm', 'ironbrew1.vm']);
 const now = () => (typeof performance !== 'undefined' ? performance.now() : Date.now());
 const WIDTH = 108;
 const wrap = (text, first, rest) => {
@@ -362,6 +362,7 @@ export function nexusRecover(source, userOptions = {}) {
     adaptive,
     vm: vmProfile,
     report,
+    status: report ? report.status : (inner.status || null),
     warnings: inner.warnings.concat(state.failed ? [`NEXUS stage "${state.failed.stage}" failed: ${state.failed.error}`] : []),
     ms: now() - t0,
     nexus: {

@@ -15,6 +15,8 @@ import { simplifyMBA } from '../passes/mba.js';
 import { simplifyBit32Identities } from '../passes/bit32id.js';
 import { looksLikeJunkieLoader, holdOutProtectedLoader, restoreProtectedLoader, reverseProtectedLoader } from './junkie.js';
 import { junkieCleanup, mentionsJunkie } from './junkie-cleanup.js';
+import { liftIronBrew1, findDispatchers, Ib1ExtractError } from './ironbrew1-extract.js';
+import { unflattenComputedState } from './statecff.js';
 import { simplifyPass, snapshotUnused } from '../passes/simplify.js';
 import { evaluatePass } from '../passes/evaluate.js';
 import { renamePass } from '../passes/rename.js';
@@ -318,6 +320,54 @@ function rebuildAzureVm(ast, state) {
   if (check && check.checked && check.same) state.verifiedChunk = r.bytes;
   state.stats = { ...r.stats, selfCheck: check ? (check.checked ? 'same as the decoded bytecode in the sandbox' : `not checked: ${check.reason}`) : 'not checked (sandbox off)' };
   return { changed: r.stats.instructions, ...state.stats };
+}
+
+/**
+ * IronBrew-1-style register VM, main prototype: dispatcher found, roles inferred, columns captured before the first instruction, lifted and made
+ * readable; the lifted body replaces the VM at the top level (the main prototype is the chunk's own function). A flattened file is unflattened
+ * on a copy first (src/recover/statecff.js) when the dispatcher is not visible as written.
+ */
+function rebuildIronBrew1(ast, state, options = {}) {
+  let target = ast;
+  let unflattened = 0;
+  if (!findDispatchers(ast).length) {
+    const c = clone(ast);
+    let u = null;
+    try { u = unflattenComputedState(c); } catch { u = null; }
+    if (u && u.changed && findDispatchers(c).length) { target = c; unflattened = u.machines; }
+  }
+  let r;
+  try { r = liftIronBrew1(target, { readable: true, timeMs: options.ib1CaptureMs || 30000 }); } catch (e) {
+    if (e instanceof Ib1ExtractError) return { skipped: e.message };
+    throw e;
+  }
+  if (!r.vms.length) return { skipped: r.blockers.join('; ') || 'no dispatcher could be lifted' };
+  const v = r.vms[0];
+  const lifted = tryParse(v.source);
+  if (!lifted.ok) return { skipped: `the lifted code does not parse: ${lifted.error.message}` };
+  const fn = lifted.ast.body.find((s) => s.type === 'LocalFunction');
+  if (!fn) return { skipped: 'the lifted prototype has no function body' };
+  const children = v.stats.childProtos || [];
+  const header = [
+    `IronBrew-1 register VM lifted (main prototype): ${v.stats.lifted} of ${v.stats.instructions} instructions, ${v.stats.handlers} handlers, ${v.stats.constants} constants${v.stats.structured ? ', control flow structured' : ', control flow NOT structured (labels and gotos)'}.`,
+    'Local names are not in the bytecode: the ones below are chosen from how each register is used. Globals, strings and numbers are the program’s own.',
+    ...(children.length ? [`${children.length} nested function(s) (child prototypes ${children.join(', ')}) are not here: IronBrew 1 decrypts them only when their CLOSURE instruction runs.`] : []),
+    ...(v.stats.unresolved ? [`${v.stats.unresolved} instruction(s) could not be read and are marked in place.`] : []),
+  ].map((t) => ({ kind: 'line', text: ` ${t}` }));
+  const body = fn.func.body;
+  if (body.length) body[0].comments = [...header, ...(body[0].comments || [])];
+  ast.body = body;
+  state.stats = { ...v.stats };
+  return {
+    changed: v.stats.lifted || 1,
+    ...v.stats,
+    mainPrototypeOnly: true,
+    childPrototypes: children,
+    roles: v.roles,
+    unflattened,
+    blockers: r.blockers,
+    note: `Main prototype lifted from the VM; ${children.length ? `${children.length} nested function(s) are decrypted only at run time and are not recovered` : 'no nested functions were referenced'}.${unflattened ? ` The dispatcher was found after unflattening ${unflattened} computed-state machine(s).` : ''}`,
+  };
 }
 
 /** Vault-Obf's register VM: the payload decoded with the parameters it carries, opcodes read off the handlers, functions lifted to Lua. Nothing runs. */
@@ -648,6 +698,19 @@ export function recover(source, userOptions = {}) {
     }
   }
 
+  // IronBrew-1-style register VM (src/recover/ironbrew1-extract.js): the dispatcher, its handlers and the roles of the file's names are read
+  // from the code; the decoded columns and constants come from the file's own deserialiser, stopped before the dispatch loop's first
+  // instruction. Only the main prototype is in reach: child prototypes are decrypted when their CLOSURE runs, which never happens here.
+  const ib1Family = detection.families.some((f) => f.id === 'ironbrew1');
+  const noOtherFamily = !detection.families.some((f) => f.confidence >= 0.5 && f.id !== 'ironbrew1');
+  if (!vm && !zartha.zarthaLifted && !decompiled && options.ironbrew1Vm !== false && (ib1Family || (noOtherFamily && findDispatchers(parsed.ast).length))) {
+    const ib = { stats: null };
+    if (run.step('ironbrew1.vm', 'Lift the IronBrew-1 register VM back to Lua (main prototype; the deserialiser runs in the sandbox and is stopped before the first instruction)', (a) => rebuildIronBrew1(a, ib, options))) {
+      unusedAtStart = new WeakSet(); decompiled = true;
+      vm = { kind: 'ironbrew1', lifted: true, functions: [], instructionBytes: 0, constants: null, stats: ib.stats };
+    }
+  }
+
   const maybeVmify = detection.families.some((f) => f.id === 'prometheus' && f.confidence >= 0.5);
 
   const generic = () => {
@@ -908,6 +971,7 @@ export function recover(source, userOptions = {}) {
     adaptive,
     vm,
     report,
+    status: report.status,   // recovered / reconstructed / unresolved / cosmetic (src/recover/provenance.js)
     ok: validation.ok,
     output: options.annotate ? annotate(output, report) : output,
     steps,

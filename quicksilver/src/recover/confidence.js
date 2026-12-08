@@ -52,7 +52,7 @@ export function assessConfidence(before, output, ctx) {
   }
   // A VM the input showed and no pass rebuilt. Clean-up can rewrite the signature away (an inlined alias is gone) while the program is still
   // inside the VM, so the verdict cannot depend on the signature surviving.
-  const REBUILT_BY = { azurevm: ['azurevm.vm'], ironbrew2: ['ironbrew2'], hercules: ['layers', 'hercules.vm'], moonveil: ['moonveil.vm', 'moonveil.vm21'], realobfuscator: ['realobfuscator.vm'], obscura: ['obscura.vm'], zartha: ['zartha.vm'], fusgato: ['fusgato.vm'], luaxen: ['ironbrikked.vm'], luraph: ['luraph.vm'] };
+  const REBUILT_BY = { azurevm: ['azurevm.vm'], ironbrew2: ['ironbrew2'], hercules: ['layers', 'hercules.vm'], moonveil: ['moonveil.vm', 'moonveil.vm21'], realobfuscator: ['realobfuscator.vm'], obscura: ['obscura.vm'], zartha: ['zartha.vm'], fusgato: ['fusgato.vm'], luaxen: ['ironbrikked.vm'], luraph: ['luraph.vm'], ironbrew1: ['ironbrew1.vm'] };
   for (const f of before.families) {
     const hard = f.confidence >= 0.5 && f.evidence.find((e) => e.unrecoverable);
     if (!hard) continue;
@@ -63,7 +63,7 @@ export function assessConfidence(before, output, ctx) {
   }
   // An interpreter no rule knows by name, still in the output: the structure probe of the custom-format analysis sees it by its shape (a dispatch over handlers that
   // cover the operations of a register machine, or a table of handler functions read with a computed key). Unless a step rebuilt a VM, the program is still data.
-  const VM_STEPS = ['hercules.vm', 'zartha.vm', 'fusgato.vm', 'ironbrikked.vm', 'obscura.vm', 'moonveil.vm', 'prometheus.vmify', 'prometheus.bvm', 'vault.vm', 'azurevm.vm', 'moonveil.vm21', 'realobfuscator.vm', 'ironbrew2', 'layers'];
+  const VM_STEPS = ['hercules.vm', 'zartha.vm', 'fusgato.vm', 'ironbrikked.vm', 'obscura.vm', 'moonveil.vm', 'prometheus.vmify', 'prometheus.bvm', 'vault.vm', 'azurevm.vm', 'moonveil.vm21', 'realobfuscator.vm', 'ironbrew2', 'layers', 'ironbrew1.vm'];
   if (output.length < 600000 && !steps.some((x) => VM_STEPS.includes(x.id) && x.status === 'applied')) {
     let left = null;
     try { left = probe(output).transformations.find((t) => t.id === 'bytecode-vm' && t.confidence >= 0.8 && t.shape !== 'staged-container'); } catch { left = null; }
@@ -123,6 +123,16 @@ export function assessConfidence(before, output, ctx) {
   if (lv) {
     const d = lv.detail || {};
     note(-0.5, `Luraph v15: ${d.functions || 1} function(s) of the VM program were lifted to Lua (${d.instructions || 0} instruction evaluations, ${d.decrypted || 0} self-decrypting instructions carried out, ${d.constants || 0} constants decoded by the file's own decoder; nothing of the program was run). It is not the complete program: ${d.reached || 0} of ${d.codeLength || 0} instructions were reached; ${d.unrecovered || 0} place(s) whose next instruction or decryption key is computed from program data at run time (in Luraph v15 these follow its environment checks, which are not emulated) are written as LURAPH_UNRECOVERED errors and the code behind them is not recovered${d.closuresUnrecovered ? `; ${d.closuresUnrecovered} function(s) it creates could not be lifted` : ''}${d.dispatchLoops ? `; ${d.dispatchLoops} region(s) whose flattened control flow has several entries are kept as local state machines` : ''}. It has not been compared with a run of the original.`);
+  }
+  // IronBrew-1-style VM: the main prototype lifted from its own decoded data; nested functions are decrypted only when their CLOSURE runs
+  const ib1 = steps.find((s) => s.id === 'ironbrew1.vm' && s.status === 'applied');
+  if (ib1) {
+    const d = ib1.detail || {};
+    const kids = (d.childPrototypes || []).length;
+    if (kids) note(-0.45, `IronBrew 1: the main function was lifted from the VM's own data (${d.lifted || 0} of ${d.instructions || 0} instructions), but ${kids} nested function(s) it creates are decrypted only when their CLOSURE instruction runs, so they are not in the output (each place is marked).`);
+    else reasons.push({ effect: 0, text: `IronBrew 1: the program was lifted from the VM's own data without running any of it (${d.lifted || 0} of ${d.instructions || 0} instructions, ${d.handlers || 0} handlers, ${d.constants || 0} constants; the deserialiser ran in the sandbox and was stopped before the first instruction). Local names are not in the bytecode and are inferred. It has not been compared with a run of the original.` });
+    if (d.unresolved) note(-Math.min(0.5, 0.05 * d.unresolved), `IronBrew 1: ${d.unresolved} instruction(s) could not be read through a handler and are marked in place.`);
+    if (d.structured === false) note(-0.3, 'IronBrew 1: the control flow could not be structured and is written with labels and gotos.');
   }
   const vl = steps.find((s) => s.id === 'vault.vm' && s.status === 'applied');
   if (vl && vl.detail && vl.detail.upvalueOrderRepaired) reasons.push({ effect: 0, text: `Vault's generator shuffles each closure's upvalue list without renumbering the instructions that read it, so its own build reads the wrong variables; in ${vl.detail.upvalueOrderRepaired} closure(s) the order was restored because what the closure does with each value (calls it, indexes it, computes with it) fits exactly one order of what the parent captured.` });

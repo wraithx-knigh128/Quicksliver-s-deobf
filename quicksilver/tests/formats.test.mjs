@@ -291,7 +291,8 @@ test('format research: every finding names its method, a source and how far it c
     ids.add(f.id);
     for (const k of ['family', 'finding', 'method', 'source', 'reliability']) assert.ok(f[k] && String(f[k]).length > 3, `${f.id}.${k}`);
     assert.match(f.reliability, /^(high|medium|low)/);
-    assert.ok(/^https:\/\//.test(f.source) || fs.existsSync(path.join(root, f.source.split(' ')[0])), `${f.id}: source ${f.source}`);
+    // a source that is an authorised local sample says so ("(authorized, not committed)"); it is git-ignored and need not exist on every machine
+    assert.ok(/^https:\/\//.test(f.source) || fs.existsSync(path.join(root, f.source.split(' ')[0])) || /^local\/\S+ \(authori[sz]ed, not committed\)/.test(f.source), `${f.id}: source ${f.source}`);
   }
   assert.ok(r.unresolved.length >= 3, 'what could not be done is recorded');
 });

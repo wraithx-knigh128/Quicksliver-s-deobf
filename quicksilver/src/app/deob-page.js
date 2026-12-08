@@ -267,6 +267,18 @@ export function initDeobPage(ctx) {
     details.push(section('All fourteen stages', stageCounts(R.stages), [
       h('table.stage-table', h('tbody', R.stages.map((s) => h('tr', h('td', String(s.n)), h('td', h('b', s.label)), h(`td.st.${s.status}`, s.status), h('td', s.detail || ''))))),
     ]));
+    // where the delivered code came from: exact from the file, chosen by QuickSilver, unresolved (with what is missing and its effect)
+    if (R.status) {
+      const S = R.status;
+      const li = (x) => h('li', x.what, x.from && x.from.length ? h('span.faint', ` (${x.from.join(', ')})`) : null);
+      details.push(section('What the output is made of', `${S.recovered.length} recovered, ${S.reconstructed.length} reconstructed, ${S.unresolved.length} unresolved`, [
+        h('p', S.summary),
+        S.recovered.length ? [h('p', h('b', 'Recovered from the file\u2019s own data')), h('ul', S.recovered.map(li))] : null,
+        S.reconstructed.length ? [h('p', h('b', 'Reconstructed by QuickSilver'), ' (same behaviour, not the original wording)'), h('ul', S.reconstructed.map(li))] : null,
+        S.protectionRemoved.length ? [h('p', h('b', 'Removed because the obfuscator added it')), h('ul', S.protectionRemoved.map(li))] : null,
+        S.unresolved.length ? [h('p', h('b', 'Unresolved')), h('ul', S.unresolved.map((x) => h('li', x.what, x.missing ? ` \u2014 missing: ${x.missing}` : '', x.effect ? `; effect: ${x.effect}` : '')))] : null,
+      ].filter(Boolean).flat(), S.unresolved.length > 0));
+    }
     // cosmetic cleanup (Junkie branding, banners, no-op boilerplate) is listed on its own: it is not reconstruction and changes no program logic
     for (const c of R.cosmetic || []) {
       details.push(section('Cosmetic cleanup (no program logic changed)', `${c.removed.length} removed${c.kept.length ? `, ${c.kept.length} kept` : ''}`, [

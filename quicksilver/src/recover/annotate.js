@@ -8,6 +8,8 @@
 // The block is plain `--` comments between two fixed marker lines, so that running the result through QuickSilver again replaces it instead of
 // stacking another one on top.
 
+import { recoveryStatus, statusLines } from './provenance.js';
+
 const START = '-- QuickSilver recovery report';
 const END = '-- (end of report)';
 const WIDTH = 108;
@@ -77,6 +79,12 @@ function describeVm(vm) {
   if (vm.lifted && vm.kind === 'vault') {
     const st = vm.stats || {};
     lines.push(...wrap(`Virtual machine (Vault-Obf), lifted back to source from its payload (${plural(st.functions || 0, 'function')} of ${plural(st.payloadPrototypes || 0, 'prototype')} in the payload; the rest are decoys nothing calls). The payload was decoded with the parameters it carries and every opcode was read off the handler this build wrote for it (${st.dispatch || 'dispatch'}). Names, comments and layout are not recovered.`, '-- ', '--   '));
+    return lines;
+  }
+  if (vm.lifted && vm.kind === 'ironbrew1') {
+    const st = vm.stats || {};
+    const kids = (st.childProtos || []).length;
+    lines.push(...wrap(`Virtual machine (IronBrew 1 style), main function lifted back to source from its own decoded data (${plural(st.lifted || 0, 'instruction')} of ${st.instructions || 0}, ${plural(st.handlers || 0, 'handler')}, ${plural(st.constants || 0, 'constant')}): the dispatcher and the roles of its names were read from the code, and the deserialiser ran in the sandbox until just before the first instruction. ${kids ? `${plural(kids, 'nested function')} ${kids === 1 ? 'is' : 'are'} decrypted only when ${kids === 1 ? 'its' : 'their'} CLOSURE runs and ${kids === 1 ? 'is' : 'are'} not recovered.` : 'No nested function is referenced.'} Local names are not in the bytecode and are inferred.`, '-- ', '--   '));
     return lines;
   }
   if (vm.lifted && vm.kind === 'zartha') {
@@ -168,6 +176,9 @@ export function buildReport({ detection, steps, confidence, adaptive, vm = null 
   const undone = steps.filter((s) => s.undone && s.status !== 'failed');
   if (undone.length) lines.push(...wrap(`Undone: ${undone.map((s) => `${s.id} (${s.undone} round${s.undone > 1 ? 's' : ''}: it changed what the lifted program does, checked against the VM's own bytecode)`).join('; ')}.`, '-- ', '--   '));
   if (vm) lines.push(...describeVm(vm));
+  // where each part of the output came from: exact from the file, chosen by QuickSilver, or taken out because the obfuscator added it
+  const status = recoveryStatus({ steps, vm, report: { unresolved }, detection });
+  lines.push(...statusLines(status, wrap));
   if (unresolved.length) {
     lines.push('-- Left unresolved:');
     for (const u of unresolved.slice(0, 6)) lines.push(...wrap(`* ${u.text}`, '--   ', '--     '));
@@ -179,7 +190,7 @@ export function buildReport({ detection, steps, confidence, adaptive, vm = null 
   for (const c of checks.slice(0, 3)) lines.push(...wrap(`Check: ${c}`, '-- ', '--   '));
   lines.push(END);
 
-  return { show, label: LABEL[level] || LABEL.none, level, lines, unresolved, applied, notApplied };
+  return { show, label: LABEL[level] || LABEL.none, level, lines, unresolved, applied, notApplied, status };
 }
 
 /** The output with the report in front of it (or as it was, when there is nothing to report). */

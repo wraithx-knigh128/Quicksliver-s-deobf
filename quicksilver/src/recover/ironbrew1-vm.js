@@ -76,7 +76,7 @@ function formatNum(v) {
  * ({kind:'goto'|'branch'|'return'}) or null for fallthrough. Register and primitive names are rewritten in place.
  */
 function transformBody(stmts, i, nextPc, opts = {}) {
-  const { kget = null, readable = false } = opts;
+  const { kget = null, readable = false, jumpBias = 0 } = opts;
   let term = null;
 
   // Rewrite Name nodes for primitives, and detect/strip pc assignments.
@@ -153,9 +153,11 @@ function transformBody(stmts, i, nextPc, opts = {}) {
 
   // Extract a jump target from an expression that assigns yx. Returns a number, or null if not statically resolvable.
   // IronBrew renders the target through a numeric local (`local dvp = <col>; ... yx = dvp`), so resolve those too.
+  // jumpBias: a dispatcher that advances the counter after every handler (`yx = yx + 1` at the end of the loop) continues a jump to n at
+  // n + 1 (src/recover/ironbrew1-extract.js reads which kind the loop is)
   function jumpTarget(valueExpr) {
-    if (valueExpr && valueExpr.type === 'Number') return valueExpr.value;
-    if (valueExpr && valueExpr.type === 'Name' && localNums.has(valueExpr.name)) return localNums.get(valueExpr.name);
+    if (valueExpr && valueExpr.type === 'Number') return valueExpr.value + jumpBias;
+    if (valueExpr && valueExpr.type === 'Name' && localNums.has(valueExpr.name)) return localNums.get(valueExpr.name) + jumpBias;
     return null;
   }
 
@@ -201,7 +203,7 @@ function transformBody(stmts, i, nextPc, opts = {}) {
  * @param {number} [proto.index]  prototype index (for labelling)
  * @returns {{ source:string, stats:object }}
  */
-export function liftPrototype({ cols, leafFor, meta, index = 0, constants = null, readable = false }) {
+export function liftPrototype({ cols, leafFor, meta, index = 0, constants = null, readable = false, jumpBias = 0 }) {
   const yf = cols.yf;
   const n = yf.length; // instruction count + 1 (1-indexed)
   const insts = new Array(n);
@@ -222,7 +224,7 @@ export function liftPrototype({ cols, leafFor, meta, index = 0, constants = null
       insts[i] = { body: [commentStmt(`opcode ${op}: ${leaf.text.replace(/\s+/g, ' ').slice(0, 80)}`)], term: null };
       continue;
     }
-    const { body, term } = transformBody(ast.body, i, i + 1, { kget, readable });
+    const { body, term } = transformBody(ast.body, i, i + 1, { kget, readable, jumpBias });
     // CLOSURE detection: a call to the child resolver
     annotateClosures(body, stats);
     if (term && term.kind === 'goto' && term.dynamic) stats.dynamicJumps++;

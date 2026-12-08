@@ -34,7 +34,7 @@ test('bootstrap: local logic recovered in full, the data table opaque, the init 
   assert.deepEqual(r.operations.map((o) => o.status), ['done', 'partial', 'not-available', 'needs-input', 'needs-input']);
 });
 
-test('SDK loader (the user’s own MainLoader.lua): key flow and status codes read, protected script named as not present', () => {
+test('SDK loader (the user’s own MainLoader.lua): key flow and status codes read, protected script named as not present', { skip: fs.existsSync(path.join(root, 'tests', 'corpus', 'user-local', 'MainLoader.lua')) ? false : 'tests/corpus/user-local/MainLoader.lua (a supplied script, git-ignored) is not present' }, () => {
   const src = fs.readFileSync(path.join(root, 'tests', 'corpus', 'user-local', 'MainLoader.lua'), 'latin1');
   const r = analyzeLuarmor(src);
   assert.ok(r.variants.includes('sdk'));

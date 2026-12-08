@@ -1,0 +1,142 @@
+// Where each part of a recovery came from (recover() -> result.status; the report, the unified run, the page and the Markdown export read it).
+//
+// A deobfuscated or devirtualised program is not all of one kind, and calling it "recovered" as a whole hides what was guessed. Four kinds:
+//
+//   recovered      taken from the file's own data and kept exact: strings and numbers decoded or computed from it, the instructions and constants
+//                  of a VM program read from its payload, code left as shipped (a loader stub, the creator's own regions), global and API names
+//   reconstructed  chosen by QuickSilver to express what was recovered: local names inferred from use, statement and loop forms, expression
+//                  nesting rebuilt from register traffic, layout; the behaviour is the program's, the wording is not
+//   unresolved     what could not be recovered, each with what is missing and what that does to the output (nested VM functions decrypted only
+//                  at run time, a payload a service delivers only to a key, instructions no handler explained)
+//   cosmetic       text removed that changed no program logic (branding, banners, no-op boilerplate), listed item by item elsewhere
+//
+// The removal of an obfuscator's own checks (anti-tamper, environment guards) is listed apart, as `protectionRemoved`: it is neither the
+// author's code nor a guess, and a reader has to be able to see that it happened.
+//
+// Everything here is read off the steps that ran and what they reported; nothing is inferred from the output text.
+
+const VM_STEP = /(?:^|\.)(?:vm\d*|bvm|vmify|program\d*|engine)$|^ironbrew2$|^layers$|^hercules\.self$|^luaobf\.program$/;
+const DECODE_STEP = /^(?:evaluate|fold|constants\.inline|strtable|charlist|bit32id|mba|metaarith|volt\.constants|moonveil\.(?:constants|join|unbox|cells|container)|prometheus\.joiner|xfuscator|webs|keyword\.repair)/;
+const LAYER_STEP = /^(?:unwrap|luaq\.layers|luraph\.outer|layers)$/;
+const FLOW_STEP = /^(?:simplify|stable|whileonce|loops\.raise|dataflow|regions|moonveil\.cff|uninline|varargs|tidy|orphans|prometheus\.orphans|adaptive)/;
+const FORM_STEP = /^idioms\./;
+const RENAME_STEP = /^rename/;
+const PROTECTION_STEP = /antitamper|guard|sanity|coinguard|^prometheus\.(?:env|environment|proxify)|^colisseum|^obscura\.guards|^zartha\.(?:guards|repair)/;
+
+const plural = (n, w, p = `${w}s`) => `${n} ${n === 1 ? w : p}`;
+const changedBy = (steps, re) => steps.filter((s) => s.status === 'applied' && re.test(s.id) && !(s.detail && s.detail.cosmetic));
+const total = (list) => list.reduce((a, s) => a + (s.changed || 0), 0);
+const ids = (list) => [...new Set(list.map((s) => s.id))];
+
+/**
+ * @param {{steps: object[], vm?: object|null, report?: object|null, detection?: object|null}} r  what recover() collected
+ * @returns {{recovered: object[], reconstructed: object[], unresolved: object[], cosmetic: object[], protectionRemoved: object[], summary: string, complete: boolean}}
+ */
+export function recoveryStatus({ steps = [], vm = null, report = null, detection = null } = {}) {
+  const recovered = [];
+  const reconstructed = [];
+  const unresolved = [];
+  const cosmetic = [];
+  const protectionRemoved = [];
+  const applied = steps.filter((s) => s.status === 'applied');
+  const anyWork = applied.some((s) => !(s.detail && s.detail.cosmetic));
+
+  // ---- the VM program, when one was lifted ------------------------------------------------------------------------------------------------
+  const vmSteps = changedBy(steps, VM_STEP);
+  if (vm && vm.lifted) {
+    const st = vm.stats || {};
+    const counts = [st.functions ? plural(st.functions, 'function') : null, st.instructions ? plural(st.instructions, 'instruction') : null, st.constants ? plural(st.constants, 'constant') : null].filter(Boolean).join(', ');
+    recovered.push({ what: `the ${vm.kind} VM program: its instructions${counts ? ` (${counts})` : ''} and constant pool, read from the file's own data`, from: ids(vmSteps), exact: true });
+    recovered.push({ what: 'global and API names, strings and numbers the program uses (they are the VM’s own constants)', from: ids(vmSteps), exact: true });
+    reconstructed.push({ what: 'statements, expression nesting and control flow (if/while/for), rebuilt from the instructions; they behave like the VM program but are not its original wording', from: ids(vmSteps) });
+    if (vm.kind === 'ironbrew1') {
+      const ib = vmSteps.find((s) => s.id === 'ironbrew1.vm');
+      const d = (ib && ib.detail) || {};
+      const kids = d.childPrototypes || st.childProtos || [];
+      if (kids.length) unresolved.push({ what: `${plural(kids.length, 'nested function')} (child prototype${kids.length === 1 ? '' : 's'} ${kids.join(', ')})`, missing: 'IronBrew 1 decrypts a nested function only when its CLOSURE instruction runs; the encrypted body is not reachable from the file without running the program', effect: 'each place that creates one is kept as an explicit __ib1_resolve_child(...) call; the function’s body is not in the output', where: 'marked in place' });
+      if (st.unresolved) unresolved.push({ what: plural(st.unresolved, 'instruction'), missing: 'no handler explained these opcodes', effect: 'marked in place; the code around them may be incomplete', where: 'marked in place' });
+      if (st.structured === false) unresolved.push({ what: 'structured control flow', missing: 'the jumps do not nest into if/while blocks', effect: 'the lifted function uses labels and goto', where: 'the lifted function' });
+    }
+  } else if (vm && vm.kind && !vm.lifted) {
+    unresolved.push({ what: `the ${vm.kind} VM program`, missing: 'the interpreter was recognised but its program could not be lifted', effect: 'the interpreter is still in the output and its program is not readable source', where: 'the VM' });
+  }
+
+  // ---- decoded data and code layers ---------------------------------------------------------------------------------------------------------
+  const layers = changedBy(steps, LAYER_STEP).filter((s) => !(vm && vm.lifted && VM_STEP.test(s.id)));
+  if (layers.length) recovered.push({ what: `${plural(total(layers) || layers.length, 'inner code layer')} decoded from the file (the code inside is the file’s own)`, from: ids(layers), exact: true });
+  const decoded = changedBy(steps, DECODE_STEP);
+  if (decoded.length) recovered.push({ what: `${plural(total(decoded), 'string or number value')} computed back from the file’s own data (decryption calls, string tables, arithmetic)`, from: ids(decoded), exact: true });
+
+  // ---- what QuickSilver chose -----------------------------------------------------------------------------------------------------------------
+  const flow = changedBy(steps, FLOW_STEP);
+  if (flow.length) {
+    // without a VM the statements left after the obfuscation is removed are the program's own; the structure around them was simplified
+    if (!(vm && vm.lifted)) recovered.push({ what: 'the program’s own statements, once the obfuscation around them was removed', from: ids(flow), exact: false });
+    reconstructed.push({ what: `control flow simplified (${plural(total(flow), 'change')}: dead branches, flattened dispatch, temporaries)`, from: ids(flow) });
+  }
+  const forms = changedBy(steps, FORM_STEP);
+  if (forms.length) reconstructed.push({ what: `statement forms chosen for readability (${plural(total(forms), 'change')}: for loops, method calls, function declarations, boolean idioms)`, from: ids(forms) });
+  const renamed = changedBy(steps, RENAME_STEP);
+  if (renamed.length) reconstructed.push({ what: `${plural(total(renamed), 'local name')} chosen from how each variable is used (the original names are not in the file)`, from: ids(renamed) });
+  if (anyWork) reconstructed.push({ what: 'layout (indentation, line breaks); comments in the output are QuickSilver’s own', from: [] });
+
+  // ---- obfuscator-added checks taken out ---------------------------------------------------------------------------------------------------
+  const prot = changedBy(steps, PROTECTION_STEP);
+  if (prot.length) protectionRemoved.push({ what: `${plural(total(prot), 'obfuscator-inserted check')} removed (anti-tamper, environment or integrity guards the obfuscator added, not the author)`, from: ids(prot) });
+
+  // ---- Junkie --------------------------------------------------------------------------------------------------------------------------------
+  const jl = applied.find((s) => s.id === 'junkie.protected-loader');
+  if (jl && jl.detail) {
+    const d = jl.detail;
+    if (d.reversed) recovered.push({ what: `Junkie’s loader stub, reversed statically: every identifier, string and check as shipped${d.stages ? `, ${plural(d.stages.length || d.stages, 'stage')} labelled` : ''}${d.folded ? `, ${plural(d.folded, 'constant')} simplified` : ''}`, from: ['junkie.protected-loader'], exact: true });
+    else recovered.push({ what: 'Junkie’s loader stub, kept exactly as shipped', from: ['junkie.protected-loader'], exact: true });
+    if (d.programInFile === false) unresolved.push({ what: 'the program the Junkie loader delivers', missing: 'the service returns it only at run time, to a valid key, over the network; it is not in the file and no authorised route serves it', effect: 'the output holds the creator’s visible code and the loader, not the protected program', where: 'the loader’s delivery request' });
+  }
+  for (const s of applied.filter((x) => x.detail && x.detail.cosmetic)) {
+    const removed = s.detail.removed || [];
+    if (removed.length) cosmetic.push({ what: `${plural(removed.length, 'item')} of branding or no-op boilerplate removed (${[...new Set(removed.map((x) => x.kind))].join(', ')})`, from: [s.id], removed: removed.length, kept: s.detail.keptTotal || 0 });
+  }
+
+  // a file whose code needed no decoding, unflattening or lifting (a loader stub plus the creator's plain code, a lightly wrapped script): the
+  // code outside what the steps above changed is the file's own
+  if (anyWork && !(vm && vm.lifted) && !flow.length && !decoded.length && !layers.length) {
+    recovered.push({ what: 'the rest of the file\u2019s code, as shipped (only layout and the changes listed here)', from: [], exact: true });
+  }
+
+  // ---- what the report already lists as left over (structure reader, confidence rules) ----------------------------------------------------------
+  const known = new Set(unresolved.map((u) => u.what));
+  for (const u of (report && report.unresolved) || []) {
+    if (vm && vm.kind === 'ironbrew1' && /IronBrew 1: the main function was lifted/.test(u.text)) continue;   // said above, with the effect
+    if (jl && /delivered|payload|not in this file/i.test(u.text) && unresolved.some((x) => /Junkie/.test(x.what))) continue;
+    if (known.has(u.text)) continue;
+    // on input nothing had to be done to, a confidence note (short names, say) is about the author's own code, not something left unrecovered
+    if (!anyWork && u.source !== 'structure') continue;
+    known.add(u.text);
+    unresolved.push({ what: u.text, missing: u.source === 'structure' ? 'obfuscation structure the passes did not undo' : 'see the confidence notes', effect: u.line ? `left in the output (first at line ${u.line})` : 'left in the output', where: u.line ? `line ${u.line}` : null });
+  }
+  const remote = ((detection && detection.classes) || []).some((c) => c.id === 'remote-loader' || c.id === 'cached-remote-loader');
+  if (remote && !jl) unresolved.push({ what: 'code fetched over the network when the script runs', missing: 'it is not in the file; QuickSilver fetches only public addresses through the authorised route', effect: 'the fetched code is not in this output', where: 'the loadstring call' });
+
+  const complete = unresolved.length === 0;
+  const head = (list, n = 2) => list.slice(0, n).map((x) => x.what.replace(/ \(.*$/, '').replace(/[.;:]+$/, '')).join('; ');
+  const summary = !anyWork && !cosmetic.length
+    ? 'Nothing to recover: the input is plain code, delivered as it was.'
+    : [
+      recovered.length ? `Recovered from the file: ${head(recovered)}.` : 'Nothing was recovered exactly from the file’s data.',
+      reconstructed.length ? `Reconstructed: ${head(reconstructed, 3)}.` : '',
+      unresolved.length ? `Unresolved: ${head(unresolved, 3)}.` : 'Nothing is left unresolved.',
+      cosmetic.length ? `Cosmetic: ${head(cosmetic, 1)}.` : '',
+    ].filter(Boolean).join(' ');
+  return { recovered, reconstructed, unresolved, cosmetic, protectionRemoved, summary, complete };
+}
+
+/** Comment lines for the report in front of the output (short: the full lists are in the result). */
+export function statusLines(status, wrap) {
+  if (!status) return [];
+  const out = [];
+  const say = (label, list) => { if (list.length) out.push(...wrap(`${label}: ${list.map((x) => x.what).join('; ')}.`, '-- ', '--   ')); };
+  say('Recovered from the file\u2019s own data', status.recovered);
+  say('Reconstructed by QuickSilver (same behaviour, not the original wording)', status.reconstructed);
+  say('Removed, added by the obfuscator', status.protectionRemoved);
+  return out;
+}
