@@ -16,6 +16,7 @@ import { recoverSource } from '../src/api.js';
 import { parse } from '../src/core/parser.js';
 import { print } from '../src/core/printer.js';
 import { findProtectedLoader } from '../src/recover/junkie.js';
+import { headerOf, detailsText } from './helpers/report-text.mjs';
 
 const ID = 'ab'.repeat(32);
 const STUB = `do
@@ -79,8 +80,9 @@ test('junkie regions: the delivered output is labelled once per region and the l
     assert.equal((out.match(/==\[ Junkie protected loader: service code, not the creator's program \]/g) || []).length, 1, `nexus=${nexus}: one loader label`);
     assert.ok(out.indexOf('==[ creator code ]') < out.indexOf(':LaunchJunkie') && out.indexOf(':LaunchJunkie') < out.indexOf('==[ Junkie protected loader'), 'labels sit in front of their regions');
     assert.match(out, /payload unavailable/);
-    assert.match(out, /^-- Result: THE PROGRAM IS NOT IN THIS FILE/m, `nexus=${nexus}: the report's headline says the program is absent`);
-    assert.doesNotMatch(out, /MOSTLY RECOVERED|^-- Result: RECOVERED/m, `nexus=${nexus}: the creator's code being readable is not reported as the program recovered`);
+    assert.match(out, /^-- QuickSilver recovery report: THE PROGRAM IS NOT IN THIS FILE/, `nexus=${nexus}: the report's headline says the program is absent`);
+    assert.doesNotMatch(headerOf(out), /MOSTLY RECOVERED|report: RECOVERED/, `nexus=${nexus}: the creator's code being readable is not reported as the program recovered`);
+    assert.match(headerOf(out), /^-- Unresolved: the program Junkie delivers \(payload unavailable\)/m);
     // eslint-disable-next-line no-control-regex
     assert.doesNotMatch(out.slice(out.indexOf('==[ creator')), /[^\x00-\x7f]/, 'labels are ASCII');
     // kept exactly as supplied: the loader in the output is the shipped text, byte for byte, except the no-op tamper-warning marker line (which

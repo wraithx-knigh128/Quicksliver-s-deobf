@@ -126,6 +126,7 @@ export async function deobfuscate(input, deps, opts = {}) {
   const R = {
     stages, chain: [], requests: [], retrievals: 0,
     cosmetic: [],            // cosmetic cleanup per program (Junkie branding etc.): what was removed and kept; not reconstruction
+    details: [],             // the recovery report's full analysis, section by section (the code header names the four categories only)
     status: null,            // where the delivered code came from: recovered / reconstructed / unresolved / cosmetic (src/recover/provenance.js)
     source: null,            // { class, label, message, address, retryAfter? }
     final: null,             // { name, output, outcome, isPayload, node }
@@ -512,6 +513,7 @@ export async function deobfuscate(input, deps, opts = {}) {
       const loaderOut = root && root.program && root.program.output;
       R.final = loaderOut ? { name: outName(root.name, 'loader'), output: loaderOut, outcome: root.program.result || null, isPayload: false, node: root } : null;
       R.status = loaderOut && root.recovery ? root.recovery.status || null : null;
+      R.details = loaderOut && root.recovery && root.recovery.report ? root.recovery.report.details || [] : [];
       set('deliver', deliveryStageStatus(R.verdict, false), `The payload was not obtained (${R.source.label.toLowerCase()}). ${loaderOut ? 'Only the loader’s own code is shown, labelled as the loader — it is not the payload.' : 'Nothing is delivered in its place.'}`);
       return finish();
     }
@@ -551,6 +553,7 @@ export async function deobfuscate(input, deps, opts = {}) {
   function reconstructionStages(prog, node) {
     const r = node.recovery || {};
     R.status = r.status || null;
+    R.details = (r.report && r.report.details) || [];
     const steps = r.steps || [];
     const det = node.detection || {};
     const traits = (det.traits || []).map((t) => t.label || t.id).filter(Boolean);
@@ -720,18 +723,25 @@ export function unifiedMarkdown(R, { name = 'input' } = {}) {
   }
   if (R.status) {
     const S = R.status;
-    L.push('## What the output is made of', '', S.summary, '');
-    for (const [title, list] of [['Recovered from the file\u2019s own data', S.recovered], ['Reconstructed by QuickSilver (same behaviour, not the original wording)', S.reconstructed], ['Removed because the obfuscator added it', S.protectionRemoved]]) {
+    L.push('## What the output is made of', '', `${S.exact.length} exact, ${S.reconstructed.length} reconstructed, ${S.unresolved.length} unresolved, ${S.cosmetic.length} cosmetic. ${S.summary}`, '');
+    for (const [title, note, list] of [['Exact', ' (taken from the file\u2019s own data)', S.exact], ['Reconstructed', ' by QuickSilver (same behaviour, not the original wording)', S.reconstructed], ['Removed because the obfuscator added it', '', S.protectionRemoved]]) {
       if (!list.length) continue;
-      L.push(`**${title}**`, '');
+      L.push(`**${title}**${note}`, '');
       for (const x of list) L.push(`- ${x.what}${x.from && x.from.length ? ` _(${x.from.join(', ')})_` : ''}`);
       L.push('');
     }
-    if (S.unresolved.length) {
+    if (!S.unresolved.length) L.push('**Unresolved**: none', '');
+    else {
       L.push('**Unresolved** (what is missing, and what that does to the output)', '');
       for (const x of S.unresolved) L.push(`- ${x.what}${x.missing ? ` — missing: ${x.missing}` : ''}${x.effect ? `; effect: ${x.effect}` : ''}`);
       L.push('');
     }
+    L.push(`**Cosmetic** (no program logic changed)${S.cosmetic.length ? '' : ': none'}`, '');
+    if (S.cosmetic.length) { for (const x of S.cosmetic) L.push(`- ${x.what}`); L.push(''); }
+  }
+  if (R.details && R.details.length) {
+    L.push('## Analysis details', '');
+    for (const d of R.details) { L.push(`### ${d.title}`, ''); for (const x of d.items) L.push(`- ${x}`); L.push(''); }
   }
   for (const c of R.cosmetic || []) {
     L.push('## Cosmetic cleanup (no program logic changed)', '', c.note || '', '');

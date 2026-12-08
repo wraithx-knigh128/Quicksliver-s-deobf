@@ -142,7 +142,8 @@ test('pipeline: an IronBrew-1-bannered VM is lifted by the ironbrew1.vm step; th
     assert.equal(st.detail.mainPrototypeOnly, true);
     assert.equal(run(r.output), run(vm.source), 'the delivered program behaves like the VM');
     assert.doesNotMatch(r.output, /while true do\s+local jt = ix\[jg\]/, 'the interpreter is gone');
-    assert.match(r.output.replace(/\n--\s+/g, ' '), /Virtual machine \(IronBrew 1 style\), main function lifted/);
+    assert.match(detailsText(r.report), /Virtual machine \(IronBrew 1 style\), main function lifted/);
+    assert.match(headerOf(r.output), /^-- Exact: the ironbrew1 VM program/m);
     assert.notEqual(r.outcome.outcome, 'not-deobfuscated');
     assert.doesNotMatch(r.output, /NEXUS, check failed: The result uses global names/, 'globals that come from the VM’s constants are not flagged as invented');
   }
@@ -153,8 +154,9 @@ test('pipeline: with a nested function the verdict says the nested function is n
   const r = recoverSource(`-- this file was generated using ironbrew1\n${vm.source}`, { nexus: true });
   const st = r.steps.find((s) => s.id === 'ironbrew1.vm');
   assert.deepEqual(st.detail.childPrototypes, [2]);
-  const unwrapped = r.output.replace(/\n--\s+/g, ' ');   // the report wraps its comment lines
-  assert.match(unwrapped, /1 nested function is decrypted only when its CLOSURE runs and is not recovered/);
+  assert.match(detailsText(r.report), /1 nested function is decrypted only when its CLOSURE runs and is not recovered/);
+  // the code header names it among the unresolved items, briefly; the page and the Markdown carry what is missing and its effect
+  assert.match(headerOf(r.output), /^-- Unresolved: 1 nested function built at run time \(__ib1_resolve_child\)/m);
   assert.match(r.output, /__ib1_resolve_child\(2, 1\)/, 'the site is kept in the delivered program');
   assert.ok(r.confidence.score < 0.85, 'not reported as fully recovered');
 });
@@ -169,6 +171,7 @@ test('pipeline: a script with no dispatcher gets no ironbrew1.vm step, and the s
 // ---- the same comparison on real Lua 5.1 (reference oracle; skipped, never passed, when it is not configured) -------------------------------
 
 import { available as oracleAvailable, runLua, stopOracle } from './helpers/lua-oracle.mjs';
+import { headerOf, detailsText } from './helpers/report-text.mjs';
 
 test('behaviour on PUC Lua 5.1: each lifted program prints what its VM prints, the VM and the lift both run by the reference runtime', { skip: oracleAvailable ? false : 'QS_LUA_PYTHON is not set (reference Lua unavailable)' }, async () => {
   try {

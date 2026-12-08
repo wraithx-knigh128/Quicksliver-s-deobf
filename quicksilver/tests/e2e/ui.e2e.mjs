@@ -600,7 +600,7 @@ const WORKFLOW = [
   { name: 'LuaXen AST stage (committed fixture): numbers evaluated and the state loops rebuilt without the sandbox', file: path.join(corpus, 'obfuscated/luaxen/s02_renamed_vars__ast.lua'),
     bar: [/LuaXen/], out: [/addItem/, /totalWeight/], notOut: [/while 0\.\d+ do/, /state ==/] },
   { name: 'a script that only downloads its program (written for the tests): the page says the program is not in the file', file: path.join(corpus, 'classes/remote-loader.lua'),
-    bar: [/Confidence \d+% \((low|minimal)\)/], out: [/THE PROGRAM IS NOT IN THIS FILE/, /example\.invalid/, /does not fetch it/] },
+    bar: [/Confidence \d+% \((low|minimal)\)/], out: [/THE PROGRAM IS NOT IN THIS FILE/, /example\.invalid/, /^-- Unresolved: code fetched when the script runs/m], details: [/does not fetch it/] },
   { name: 'RBXLuaObfuscator (local fixture, not stored)', file: path.join(corpus, 'obfuscated-local/rbxlua/s03_encoded_strings__default.lua'), optional: true,
     bar: [/RBXLuaObfuscator/], out: [/Hello, QuickSilver!/], notOut: [/TK_AND/] },
 ];
@@ -615,6 +615,8 @@ for (const w of WORKFLOW) {
     for (const re of w.notBar || []) assert.doesNotMatch(bar, re);
     for (const re of w.out || []) assert.match(out, re, `output: ${out.slice(0, 300)}`);
     for (const re of w.notOut || []) assert.doesNotMatch(out, re);
+    // the analysis the four-line header leaves out is in the inspector (the Details panel)
+    for (const re of w.details || []) assert.match(await page.textContent('#inspector'), re);
     assert.match(await page.textContent('#view-work'), /Recovered/);
     assert.deepEqual(problems, []);
     await ctx.close();
@@ -623,8 +625,9 @@ for (const w of WORKFLOW) {
 
 for (const w of [
   { name: 'Obscura 1.1.0 level 3', file: 'obfuscated/obscura-1.1.0/s03_encoded_strings__level-3.lua', before: /Sandboxed evaluation is off|sandboxed evaluation is not enabled/, out: /Hello, QuickSilver!/, notOut: /getgenv|CFF Error|math\.floor\(\d+\)/ },
-  { name: 'Obscura 1.1.0 plain VM build', file: 'obfuscated/obscura-1.1.0/s01_minify_basic__vm.lua', before: /the constants are encrypted; switch on sandboxed evaluation/, out: /lifted back to source from its bytecode[\s\S]*"primes: "[\s\S]*gcd\(84, 36\)/, notOut: /NOT lifted|Obscura VM \[/ },
-  { name: 'Obscura 1.1.0 hardened VM build', file: 'obfuscated/obscura-1.1.0/s01_minify_basic__vm-max.lua', before: /the constants are encrypted; switch on sandboxed evaluation/, out: /Virtual machine, NOT lifted back to source[\s\S]*"primes: "/, notOut: /the constants are encrypted/, page: /Virtual machine \(not lifted\)[\s\S]*Strings the program uses/ },
+  // the code header is four lines (result; Exact | Reconstructed; Unresolved | Cosmetic; end): the VM's own sentence is in the inspector's analysis details
+  { name: 'Obscura 1.1.0 plain VM build', file: 'obfuscated/obscura-1.1.0/s01_minify_basic__vm.lua', before: /the constants are encrypted; switch on sandboxed evaluation/, out: /^-- Exact: [\s\S]*"primes: "[\s\S]*gcd\(84, 36\)/m, notOut: /NOT lifted|Obscura VM \[/, page: /lifted back to source from its bytecode/ },
+  { name: 'Obscura 1.1.0 hardened VM build', file: 'obfuscated/obscura-1.1.0/s01_minify_basic__vm-max.lua', before: /the constants are encrypted; switch on sandboxed evaluation/, out: /^-- Unresolved: the obscura VM program \(not lifted\)[\s\S]*"primes: "/m, notOut: /the constants are encrypted/, page: /Virtual machine, NOT lifted back to source[\s\S]*Virtual machine \(not lifted\)[\s\S]*Strings the program uses/ },
   { name: 'a program stored as an array of numbers', file: 'classes/numeric-array-loader.lua', before: /loader whose text is computed/, out: /hello from the payload/, notOut: /loader whose text is computed/ },
   { name: 'a packed script', file: 'obfuscated/mixed/s03_encoded_strings__hercules-light+base64.lua', before: /loader whose text is computed/, out: /Hello, QuickSilver!/, notOut: /loader whose text is computed/ },
   { name: 'Hercules heavy preset', file: 'obfuscated/hercules/s07_roblox_style__heavy.lua', before: /Sandboxed evaluation is off|sandboxed evaluation is not enabled/, out: /GetService\("Players"\)/, notOut: /Tamper Detected/ },

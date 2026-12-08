@@ -16,7 +16,7 @@ import { TreeView } from './tree.js';
 import { loadSettings, saveSettings, recoverOptions, indentString, DEFAULTS } from './settings.js';
 import { LicenseState, showLicenseDialog } from './license-ui.js';
 import { loadCompat, loadFormatDb, loadPrimaryMatrix, matrixSection, CompatDashboard } from './compat.js';
-import { detectionView, analysisView, recoverySummary, detectionSummary, statusBadge, STATUS_LABEL, OUTCOME_BADGE } from './views.js';
+import { detectionView, analysisView, recoverySummary, detectionSummary, statusSummary, statusBadge, STATUS_LABEL, OUTCOME_BADGE } from './views.js';
 import { classifyOutcome } from '../validate/outcome.js';
 import { makeZip } from './zip.js';
 import { showHelp } from './help.js';
@@ -1912,6 +1912,8 @@ function renderVm() {
     items.push([cls === 'validated' ? 'ok' : cls === 'syntax-valid-unverified' ? 'ok' : cls === 'partial' ? 'warn' : 'bad', 'Verdict', oc.label || cls || 'not classified']);
     parts.push(h('div.section', h('h3', 'Last reconstruction'), h('ul.stages', items.map(([k, a, b]) => h(`li.${k}`, h('span.dot'), h('b', a), h('span', b))))));
     if (oc.reasons && oc.reasons.length) parts.push(h('div.section', h('h3', 'Why this verdict'), h('ul', oc.reasons.map((x) => h('li', x)))));
+    // the four kinds of output and the full analysis (the code header in the output names them in four lines only)
+    parts.push(...statusSummary(r.status || (r.report && r.report.status), r.report && r.report.details));
   } else {
     parts.push(h('p.note.info', 'Nothing has been reversed yet. Open a protected script (or a GitHub link in Loader details) and use “Reverse the script in the editor”.'));
   }

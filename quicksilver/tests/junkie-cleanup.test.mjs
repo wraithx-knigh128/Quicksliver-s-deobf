@@ -26,6 +26,7 @@ import { analyzeLoader } from '../src/loader/analyze.js';
 import { decodePayload } from '../src/loader/payload.js';
 import { detect } from '../src/detect/detect.js';
 import { analyzeAntiTamper } from '../src/antitamper/analyze.js';
+import { headerOf, detailsText } from './helpers/report-text.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const corpus = (rel) => fs.readFileSync(path.join(here, 'corpus', rel), 'latin1');
@@ -198,9 +199,11 @@ test('pipeline: cleanup and reversal are separate, reported steps; the verdict s
   assert.equal(rev.detail.stages.length, 14, 'all 14 loader stages are found');
   assert.equal(rev.detail.verbatim, true);
   for (const st of rev.detail.stages) assert.ok(r.output.includes(`[Junkie loader] ${st.n}. ${st.stage}`), `stage ${st.n} (${st.stage}) is labelled in the output`);
-  // the header says which work is cosmetic and which is reconstruction
-  assert.match(r.output, /^-- Cosmetic cleanup, no program logic changed \(junkie\.cleanup\)/m);
-  assert.doesNotMatch(r.output, /^-- Done:.*junkie\.cleanup/m);
+  // the header says which work is cosmetic and which is reconstruction: the cleanup is under Cosmetic, never among the reconstruction steps
+  assert.match(headerOf(r.output), /^-- Unresolved: .* \| Cosmetic: 4 branding or boilerplate items removed$/m);
+  const steps = r.report.details.find((d) => d.title === 'Steps that changed the code');
+  assert.ok(!steps || !steps.items.some((x) => /junkie\.cleanup/.test(x)));
+  assert.ok(r.report.details.some((d) => d.title === 'Cosmetic cleanup, no program logic changed' && d.items.some((x) => /^junkie\.cleanup: removed 4/.test(x))));
   // the author's identifiers are kept (UI is not renamed after the library URL)
   assert.match(r.output, /^local UI = loadstring\(game:HttpGet\("https:\/\/cdn\.jnkie\.com\/ExampleUI\.lua"\)\)\(\)$/m);
   assert.doesNotMatch(r.output, /Protected by Junkie|Junkie Loader v2|JNKIE Loader - Unauthorized/);

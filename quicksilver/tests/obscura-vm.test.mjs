@@ -16,6 +16,7 @@ import { recover } from '../src/recover/pipeline.js';
 import { bodyOf } from '../src/recover/vmprofile.js';
 import { findInterpreter, readFetch, readHandlers, splitHandler, canonical } from '../src/recover/obscura-vm.js';
 import * as oracle from './helpers/lua-oracle.mjs';
+import { headerOf, detailsText } from './helpers/report-text.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const corpus = path.join(here, 'corpus');
@@ -105,12 +106,13 @@ test('obscura: the hardened builds (keyed constants, shuffled operand layouts, a
   const step = r.steps.find((s) => s.id === 'obscura.vm');
   assert.ok(!step || step.status !== 'applied');
   assert.ok(r.vm && !r.vm.lifted);
-  assert.match(r.output, /NOT lifted back to source/);
+  assert.match(detailsText(r.report), /NOT lifted back to source/);
+  assert.match(headerOf(r.output), /Unresolved: the obscura VM program \(not lifted\)/);
 });
 
 test('obscura: the report of a lifted program says what was done, and a second recovery of it is unchanged in kind', () => {
   const r = recover(read(path.join(dir('1.1.0'), 's05_nested_functions__vm.lua')), SANDBOX);
-  assert.match(r.output.replace(/\n--\s+/g, ' '), /lifted back to source from its bytecode \(16 functions/);
+  assert.match(detailsText(r.report), /lifted back to source from its bytecode \(16 functions/);
   const again = recover(r.output, SANDBOX);
   assert.equal(again.vm, null);
   assert.ok(again.ok);

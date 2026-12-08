@@ -11,6 +11,7 @@ import { recover } from '../src/recover/pipeline.js';
 import { parse } from '../src/core/parser.js';
 import { detectScript, recoverSource, beautifyScript } from '../src/api.js';
 import { buildReport, annotate, stripReport } from '../src/recover/annotate.js';
+import { headerOf, detailsText } from './helpers/report-text.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const sample = (f) => fs.readFileSync(path.join(here, '..', 'data', 'samples', f), 'latin1');
@@ -41,8 +42,12 @@ for (const f of UNRECOVERED_VMS) {
     assert.notEqual(r.confidence.level, 'high', 'a script that still holds its VM must not rate as recovered');
     assert.equal(r.report.show, true);
     assert.match(r.report.label, /^PARTIAL/);
-    assert.match(r.output, /^-- QuickSilver recovery report\n/);
-    assert.match(r.output.split('\n').slice(0, 4).join('\n'), /PARTIAL/);
+    assert.match(r.output, /^-- QuickSilver recovery report: PARTIAL/);
+    // the header is four lines: the result, Exact | Reconstructed, Unresolved | Cosmetic, the end marker; the detail is in report.details
+    const head = headerOf(r.output).trimEnd().split('\n');
+    assert.equal(head.length, 4);
+    assert.match(head[1], /^-- Exact: .* \| Reconstructed: /);
+    assert.match(head[2], /^-- Unresolved: (?!none).* \| Cosmetic: /);
     assert.ok(r.report.unresolved.length > 0, 'it says what is left');
     // the report is comments: the file is still a program, and the code after it is the code that was recovered
     assert.doesNotThrow(() => parse(r.output));
@@ -76,12 +81,16 @@ test('stripReport and annotate undo each other and leave other text alone', () =
   assert.equal(annotate('x', { show: false, lines: [] }), 'x');
 });
 
-test('the report only repeats what the run measured', () => {
+test('the report only repeats what the run measured; the header stays four lines and the detail goes to the page and the Markdown', () => {
   const r = recover(sample('zenfus__s06_combined__default.lua'), {});
-  const text = r.output.split('(end of report)')[0];
-  for (const u of r.report.unresolved) assert.ok(text.replace(/\n--\s+/g, ' ').includes(u.text.slice(0, 40)), `"${u.text}" is in the report`);
+  const text = detailsText(r.report);
+  for (const u of r.report.unresolved) assert.ok(text.includes(u.text), `"${u.text}" is in the report's details`);
   for (const s of r.report.applied) assert.ok(text.includes(s.id), `step ${s.id} is named`);
-  assert.ok(text.split('\n').every((l) => l.length <= 140), 'lines stay readable');
+  const head = headerOf(r.output);
+  assert.equal(head.trimEnd().split('\n').length, 4, 'the code header is four lines');
+  assert.ok(head.split('\n').every((l) => l.length <= 320), 'header lines stay bounded');
+  // the header never holds the long sentences: the program starts right after it
+  assert.equal(r.output.slice(head.length).replace(/^\n+/, ''), recover(sample('zenfus__s06_combined__default.lua'), { annotate: false }).output);
 });
 
 test('buildReport lists a leftover interpreter of a rebuilt program, not what the program itself does', () => {
@@ -96,7 +105,8 @@ test('buildReport lists a leftover interpreter of a rebuilt program, not what th
   };
   const rep = buildReport({ detection: { families: [] }, steps: [], confidence, adaptive });
   assert.deepEqual(rep.unresolved.map((u) => u.kind), ['interpreter']);
-  assert.ok(rep.lines.some((l) => /Fetched when the script runs/.test(l)));
+  assert.ok(rep.details.some((d) => d.title === 'Fetched when the script runs'));
+  assert.equal(rep.lines.length, 4);
 });
 
 // ---- cut-off input --------------------------------------------------------------------------------------------------------

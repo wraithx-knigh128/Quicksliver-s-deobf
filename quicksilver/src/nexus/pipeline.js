@@ -21,7 +21,7 @@ import { print } from '../core/printer.js';
 import { analyze } from '../core/scope.js';
 import { detect } from '../detect/detect.js';
 import { recover, tryParse, validateOutput, DEFAULT_OPTIONS } from '../recover/pipeline.js';
-import { buildReport, stripReport } from '../recover/annotate.js';
+import { buildReport, headerLines, stripReport } from '../recover/annotate.js';
 import { assessConfidence } from '../recover/confidence.js';
 import { verifyRecovery } from '../adaptive/verify.js';
 import { analyzeTrivia, stripComments, sameProgram } from './trivia.js';
@@ -46,17 +46,6 @@ export const NEXUS_DEFAULTS = Object.freeze({
 const REBUILDS = new Set(['ironbrew2', 'hercules.vm', 'moonveil.vm', 'moonveil.vm21', 'moonveil.constants', 'charlist', 'layers', 'prometheus.vmify', 'prometheus.bvm', 'evaluate',
   'zartha.vm', 'azurevm.vm', 'obscura.vm', 'fusgato.vm', 'vault.vm', 'realobfuscator.vm', 'ironbrikked.vm', 'volt.constants', 'luraph.outer', 'luraph.vm', 'ironbrew1.vm']);
 const now = () => (typeof performance !== 'undefined' ? performance.now() : Date.now());
-const WIDTH = 108;
-const wrap = (text, first, rest) => {
-  const out = [];
-  let cur = first;
-  for (const w of String(text).replace(/\s+/g, ' ').trim().split(' ')) {
-    if (cur.length + w.length + 1 > WIDTH && cur.trim().length > first.trim().length) { out.push(cur); cur = rest; }
-    cur += (cur.endsWith(' ') ? '' : ' ') + w;
-  }
-  out.push(cur);
-  return out;
-};
 
 /** Which categories of transformation a further pass of the recovery pipeline might still reduce. */
 const REDUCIBLE = new Set(['control-flow', 'data', 'naming', 'indirection', 'virtualization', 'tool']);
@@ -325,27 +314,39 @@ export function nexusRecover(source, userOptions = {}) {
     confidence = { ...base, level: lowered.level, score: Math.round(lowered.score * 100) / 100, base: { score: base.score, level: base.level }, loweredBy: lowered.lowered };
     report = buildReport({ detection, steps, confidence, adaptive, vm: vmProfile });
 
-    const extra = [];
+    // what the NEXUS run adds: full sentences go to the report's details (results page, Markdown); the header gets a brief item per category
+    const said = [];
+    const extra = { reconstructed: [], unresolved: [], cosmetic: [] };
     if (strippedComments) {
-      extra.push(...wrap(`NEXUS: ${strippedComments} comments between the tokens held a sentence cut into pieces${trivia.metrics.repeats > 1 ? `, repeated ${trivia.metrics.repeats} times` : ''}. They were removed after checking that the program is the same with and without them.`, '-- ', '--   '));
+      said.push(`${strippedComments} comments between the tokens held a sentence cut into pieces${trivia.metrics.repeats > 1 ? `, repeated ${trivia.metrics.repeats} times` : ''}. They were removed after checking that the program is the same with and without them.`);
+      extra.cosmetic.push(`${strippedComments} fragment comments removed (program unchanged)`);
     }
     if (trivia && trivia.directives.length) {
-      extra.push(...wrap(`NEXUS: ${trivia.directives.length} sentence(s) in the comments addressed AI tools. They are text inside the file, not a request from the person using it, and were not followed. They are listed in the NEXUS panel and left out of this output.`, '-- ', '--   '));
+      said.push(`${trivia.directives.length} sentence(s) in the comments addressed AI tools. They are text inside the file, not a request from the person using it, and were not followed. They are listed in the NEXUS panel and left out of this output.`);
+      extra.cosmetic.push(`${trivia.directives.length} comment(s) addressed to AI tools, not followed`);
     }
-    if (roles.used.size) extra.push(...wrap(`NEXUS: ${roles.used.size} variable names were chosen from how the code uses them. They are inferred, not the original names.`, '-- ', '--   '));
+    if (roles.used.size) {
+      said.push(`${roles.used.size} variable names were chosen from how the code uses them. They are inferred, not the original names.`);
+      extra.reconstructed.push(`${roles.used.size} names inferred from use`);
+    }
     if (relations) {
       const urls = [...new Set(relations.dependencies.map((d) => d.url).filter(Boolean))];
-      if (urls.length) extra.push(...wrap(`NEXUS: depends on ${urls.length} fetched URL(s): ${urls.slice(0, 4).join(', ')}${urls.length > 4 ? ', ...' : ''}.`, '-- ', '--   '));
+      if (urls.length) {
+        said.push(`Depends on ${urls.length} fetched URL(s): ${urls.join(', ')}.`);
+        extra.unresolved.push(`${urls.length} fetched dependenc${urls.length === 1 ? 'y' : 'ies'}, not analysed`);
+      }
     }
-    for (const c of ledger.get('unresolved').filter((x) => !/^dependency\./.test(x.id)).slice(0, 4)) extra.push(...wrap(`NEXUS, not settled: ${c.statement}`, '-- ', '--   '));
-    for (const c of ledger.get('inconsistent').slice(0, 3)) extra.push(...wrap(`NEXUS, check failed: ${c.statement}`, '-- ', '--   '));
+    const unsettled = ledger.get('unresolved').filter((x) => !/^dependency\./.test(x.id));
+    for (const c of unsettled) said.push(`Not settled: ${c.statement}`);
+    if (unsettled.length) extra.unresolved.push(`${unsettled.length} unsettled claim${unsettled.length === 1 ? '' : 's'}`);
+    const failedChecks = ledger.get('inconsistent');
+    for (const c of failedChecks) said.push(`Check failed: ${c.statement}`);
+    if (failedChecks.length) extra.unresolved.push(`${failedChecks.length} failed check${failedChecks.length === 1 ? '' : 's'}`);
+    if (said.length) report.details.push({ title: 'NEXUS analysis', items: said });
+    report.lines = headerLines(report, extra);
 
-    const show = (options.recover.annotate !== false) && (report.show || extra.length > 0);
-    if (show) {
-      const lines = report.lines.slice();
-      const end = lines.pop();                      // the closing marker
-      output = `${[...lines, ...extra, end].join('\n')}\n\n${code}`;
-    }
+    const show = (options.recover.annotate !== false) && (report.show || said.length > 0);
+    if (show) output = `${report.lines.join('\n')}\n\n${code}`;
     s.notes.push(`${ledger.summary().verified} verified, ${ledger.summary().inferred} inferred, ${ledger.summary().unresolved} unresolved, ${ledger.summary().inconsistent} failed.`);
   });
 

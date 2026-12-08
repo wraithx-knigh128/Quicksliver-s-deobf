@@ -11,6 +11,7 @@ import { parse } from '../src/core/parser.js';
 import { print } from '../src/core/printer.js';
 import { bytesToBinary } from '../src/core/bytes.js';
 import { recover } from '../src/recover/pipeline.js';
+import { headerOf, detailsText } from './helpers/report-text.mjs';
 import { simplifyPass } from '../src/passes/simplify.js';
 import { evaluatePass } from '../src/passes/evaluate.js';
 import { profileVm } from '../src/recover/vmprofile.js';
@@ -178,9 +179,11 @@ test('vm profile: nothing else in the corpus is taken for a VM (no list of strin
 test('recover: a VM build carries the profile in its result and in the report, saying it was not lifted', () => {
   const r = recover(read(obs('1.1.0', 's01_minify_basic__vm-max.lua')), SANDBOX);
   assert.ok(r.vm && r.vm.constants.length >= 30);
-  assert.match(r.output, /Virtual machine, NOT lifted back to source/);
-  assert.match(r.output, /"primes: "/);
-  assert.match(r.output.replace(/\n--\s+/g, ' '), /Control flow, locals and expressions are not recovered/);
+  assert.match(detailsText(r.report), /Virtual machine, NOT lifted back to source/);
+  assert.match(detailsText(r.report), /"primes: "/);
+  assert.match(detailsText(r.report), /Control flow, locals and expressions are not recovered/);
+  // the code header names it as unresolved, briefly
+  assert.match(headerOf(r.output), /^-- Unresolved: the obscura VM program \(not lifted\)/m);
   const again = recover(r.output, SANDBOX);               // the report is replaced, not repeated
   assert.equal(again.output.match(/QuickSilver recovery report/g).length, 1);
 });
@@ -188,7 +191,7 @@ test('recover: a VM build carries the profile in its result and in the report, s
 test('buildReport: a profile makes the report show even when the confidence would not', () => {
   const rep = buildReport({ detection: { families: [], classes: [] }, steps: [], confidence: { level: 'high', score: 0.9, reasons: [] }, adaptive: null, vm: { functions: [{}], instructionBytes: 10, constants: ['abc'], strings: ['abc'], hardened: false, note: null } });
   assert.equal(rep.show, true);
-  assert.ok(rep.lines.some((l) => /NOT lifted/.test(l)));
+  assert.ok(rep.details.some((d) => d.title === 'Virtual machine' && d.items.some((l) => /NOT lifted/.test(l))));
   const none = buildReport({ detection: { families: [], classes: [] }, steps: [], confidence: { level: 'high', score: 0.9, reasons: [] }, adaptive: null });
   assert.equal(none.show, false);
 });

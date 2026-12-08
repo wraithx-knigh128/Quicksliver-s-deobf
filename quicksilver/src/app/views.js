@@ -385,6 +385,7 @@ export function recoverySummary(r, helpers = {}) {
     c ? h('ul.list', { style: { marginTop: '8px' } }, c.reasons.map((x) => h('li', [h('span.mono.faint', x.effect ? (x.effect > 0 ? `+${Math.round(x.effect * 100)}` : `${Math.round(x.effect * 100)}`).padStart(4) : '   ·'), '  ', x.text]))) : null,
     note('', 'Confidence is derived from what is still visible in the output. It is not a guarantee that the result equals the original program.'),
   ]));
+  out.push(...statusSummary(r.status || (r.report && r.report.status), r.report && r.report.details));
   out.push(...vmSummary(r.vm));
   out.push(...nexusSummary(r.nexus, helpers));
   out.push(...adaptiveSummary(r.adaptive, { ...helpers, canVerify: helpers.canVerify && r.output != null }));
@@ -394,6 +395,31 @@ export function recoverySummary(r, helpers = {}) {
     h('td', s.status === 'applied' ? `×${s.changed}` : s.status),
   ]))))));
   if (r.warnings && r.warnings.length) out.push(section('Warnings', r.warnings.map((w) => note('warn', w))));
+  return out;
+}
+
+/**
+ * What the output is made of, in the four kinds the code header names (Exact, Reconstructed, Unresolved, Cosmetic), then the recovery report's
+ * full analysis: the code header is four lines, so the detail is shown here (src/recover/provenance.js, src/recover/annotate.js).
+ */
+export function statusSummary(S, details) {
+  const out = [];
+  if (S) {
+    const list = (items, row) => h('ul.list', items.map(row));
+    const plain = (x) => h('li', x.what);
+    const group = (title, sub, items, row = plain) => h('div', [h('div.dim', [h('b', title), sub ? ` ${sub}` : '', items.length ? '' : ': none']), items.length ? list(items, row) : null]);
+    out.push(section('What the output is made of', [
+      h('p', { style: { margin: '0 0 6px' } }, S.summary),
+      group('Exact', '(taken from the file\u2019s own data)', S.exact || []),
+      group('Reconstructed', '(same behaviour, not the original wording)', S.reconstructed || []),
+      (S.protectionRemoved || []).length ? group('Removed', '(added by the obfuscator)', S.protectionRemoved) : null,
+      group('Unresolved', '(what is missing, and its effect)', S.unresolved || [], (x) => h('li', [x.what, x.missing ? h('div.faint', `missing: ${x.missing}`) : null, x.effect ? h('div.faint', `effect: ${x.effect}`) : null])),
+      group('Cosmetic', '(no program logic changed)', S.cosmetic || []),
+    ]));
+  }
+  if (details && details.length) {
+    out.push(section('Analysis details', details.map((d) => h('div', [h('div.dim', h('b', d.title)), h('ul.list', d.items.map((x) => h('li', x)))]))));
+  }
   return out;
 }
 

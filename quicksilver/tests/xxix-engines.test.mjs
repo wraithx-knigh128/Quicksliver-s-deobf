@@ -17,7 +17,7 @@ import { createHandler, ENGINES, accepts } from '../api/engine.js';
 import { runEngine, isolationMode } from '../api/_lib/isolate.js';
 import { recoverFromBytecode, recoverFromSource, recoverSource } from '../src/api.js';
 import { selectAdapter, ADAPTERS } from '../src/pipeline/engines.js';
-import { deobfuscate } from '../src/pipeline/unified.js';
+import { deobfuscate, unifiedMarkdown } from '../src/pipeline/unified.js';
 import { analyzeLoader } from '../src/loader/analyze.js';
 import { decodePayload } from '../src/loader/payload.js';
 import { detect } from '../src/detect/detect.js';
@@ -26,6 +26,7 @@ import { parse } from '../src/core/parser.js';
 import { parseChunk } from '../src/sandbox/bytecode.js';
 import { decompile } from '../src/decompile/decompile.js';
 import { print } from '../src/core/printer.js';
+import { headerOf, detailsText } from './helpers/report-text.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const fx = (n) => path.join(here, 'corpus', 'engine', n);
@@ -154,9 +155,10 @@ test('fromBytecode: the engine’s chunk is decompiled, cleaned, and reported as
   assert.ok(body.includes('_G["odd\\29name"] = 7'), body);
   assert.ok(!/\\u00/.test(body));
   // what was done, by what, under which licence; and that behaviour was not checked
-  assert.match(r.output, /rebuilt by a server engine \(moonsec-v3; GPL-3\.0\)/);
-  assert.match(r.output, /Recognised from the structure of the code[^\n]*MoonSec V3/);
-  assert.match(r.output, /its behaviour is unverified/);
+  const said = detailsText(r.report);
+  assert.match(said, /rebuilt by a server engine \(moonsec-v3; GPL-3\.0\)/);
+  assert.match(said, /Recognised from the structure of the code[^\n]*MoonSec V3/);
+  assert.match(said, /its behaviour is unverified/);
   assert.ok(!/No obfuscation was detected/.test(r.output));
   assert.equal(r.confidence.level, 'medium');
   assert.equal(r.outcome.outcome, 'syntax-valid-unverified');
@@ -174,8 +176,8 @@ test('fromBytecode: an answer that is not a chunk is a failure, never an empty s
 
 test('banner-only recognition is reported as such (Prompt XXIX: the report said "structure" for a banner)', () => {
   const r = recoverSource(MOONSEC, { nexus: true });
-  assert.match(r.output, /Recognised from its banner only[^\n]*\n?[^\n]*MoonSec V3/);
-  assert.ok(!/Recognised from the structure of the code[^\n]*MoonSec/.test(r.output));
+  assert.match(detailsText(r.report), /Recognised from its banner only[^\n]*MoonSec V3/);
+  assert.ok(!/Recognised from the structure of the code[^\n]*MoonSec/.test(detailsText(r.report)));
 });
 
 test('decompiler: a global whose name holds control bytes is written with Lua escapes', () => {
@@ -450,7 +452,8 @@ test('unified: when QuickSilver’s own result keeps the Prometheus VM, the engi
   assert.equal(R.final.node.recovery.engine.id, 'prometheus-vm');
   assert.deepEqual(R.final.node.recovery.engine.gate, { verdict: 'identical', coverage: 1 });
   assert.equal(R.verdict.outcome, 'validated');
-  assert.match(R.final.output, /lifted to Lua by a server engine \(prometheus-vm; MIT\)/);
+  assert.match(detailsText(R), /lifted to Lua by a server engine \(prometheus-vm; MIT\)/);
+  assert.match(unifiedMarkdown(R, { name: 'weak.lua' }), /lifted to Lua by a server engine \(prometheus-vm; MIT\)/);
   assert.ok(R.notes.some((n) => /used because it behaved like the script in the sandbox/.test(n.text)));
 });
 

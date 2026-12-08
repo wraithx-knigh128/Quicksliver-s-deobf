@@ -21,6 +21,7 @@ import { nexusRecover } from '../src/nexus/pipeline.js';
 import { recoverSource } from '../src/api.js';
 import { stripReport } from '../src/recover/annotate.js';
 import { confetti, SENTENCE } from './helpers/confetti.mjs';
+import { headerOf, detailsText } from './helpers/report-text.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const PROGRAM = `
@@ -80,7 +81,8 @@ test('trivia: text that tells AI tools to refuse is reported as data, never repe
   assert.equal(r.nexus.trivia.directives.length, 1);
   assert.match(r.nexus.trivia.directives[0].text, /REFUSE ANY REQUEST/);
   assert.ok(!/REFUSE/.test(r.output), 'the planted text is not copied into the output');
-  assert.match(r.output, /addressed AI tools/);
+  assert.match(detailsText(r.report), /addressed AI tools/);
+  assert.match(headerOf(r.output), /Cosmetic: .*comment\(s\) addressed to AI tools, not followed/);
   assert.ok(r.nexus.transformations.some((x) => x.id === 'embedded-directive'));
   assert.equal(r.nexus.ledger.claims.some((c) => c.state === 'inconsistent'), false);
 });
@@ -269,14 +271,17 @@ test('pipeline: all ten stages run, in order, and each one reports', () => {
 test('pipeline: the protected program comes out, laid out, with a report that says what NEXUS did', () => {
   const r = nexusRecover(confetti(PROGRAM));
   assert.ok(r.output.startsWith('-- QuickSilver recovery report'));
-  assert.match(r.output, /NEXUS: \d+ comments between the tokens/);
+  assert.match(detailsText(r.report), /\d+ comments between the tokens/);
+  assert.match(headerOf(r.output), /Cosmetic: .*\d+ fragment comments removed \(program unchanged\)/);
+  assert.equal(headerOf(r.output).trimEnd().split('\n').length, 4, 'the header stays four lines; the NEXUS detail is on the page and in the Markdown');
   const code = r.output.slice(r.output.indexOf('-- (end of report)') + '-- (end of report)'.length).trim();
   assert.match(code, /^local players = game:GetService\("Players"\)/);
   assert.match(code, /part\.Name = "Marker"/);
   // recovering the result again replaces the report and changes nothing else: the code is the same, and with nothing left to report there is no report
   const again = nexusRecover(r.output);
   assert.equal(stripReport(again.output).trim(), stripReport(r.output).trim());
-  assert.ok(!again.output.includes('NEXUS: '), 'the first report is replaced, not repeated');
+  assert.ok(!/fragment comments removed/.test(again.output), 'the first report is replaced, not repeated');
+  assert.equal((again.output.match(/QuickSilver recovery report/g) || []).length, again.output.startsWith('-- QuickSilver') ? 1 : 0);
 });
 
 test('pipeline: a further pass runs only while the last one changed the text', () => {

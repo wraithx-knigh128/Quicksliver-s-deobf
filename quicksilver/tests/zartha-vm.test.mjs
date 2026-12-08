@@ -20,6 +20,7 @@ import { structureScore, residualIndicators } from '../src/core/metrics.js';
 import { recover } from '../src/recover/pipeline.js';
 import { liftZarthaVm, looksLikeZartha, repairZarthaSource } from '../src/recover/zartha-vm.js';
 import * as oracle from './helpers/lua-oracle.mjs';
+import { headerOf, detailsText } from './helpers/report-text.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const dir = path.join(here, 'corpus', 'obfuscated', 'zartha');
@@ -133,7 +134,7 @@ test('zartha: an instruction no template recognises is reported with its text an
 
 test('zartha: the report says what was done, and recovering the result again is unchanged in kind', () => {
   const r = recover(read(path.join(dir, 's05_nested_functions__flatten.lua')), {});
-  assert.match(r.output.replace(/\n--\s+/g, ' '), /Virtual machine \(Zartha\), lifted back to source from its bytecode \(16 functions, 205 instructions, 17 constants\)/);
+  assert.match(detailsText(r.report), /Virtual machine \(Zartha\), lifted back to source from its bytecode \(16 functions, 205 instructions, 17 constants\)/);
   const again = recover(r.output, {});
   assert.ok(again.ok);
   assert.equal(again.steps.find((s) => s.id === 'zartha.vm'), undefined);

@@ -12,6 +12,7 @@ import { fidelity } from '../src/core/fidelity.js';
 import { structureScore, residualIndicators } from '../src/core/metrics.js';
 import { recover } from '../src/recover/pipeline.js';
 import * as oracle from './helpers/lua-oracle.mjs';
+import { headerOf, detailsText } from './helpers/report-text.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const dir = path.join(here, 'corpus', 'obfuscated', 'fusgato');
@@ -30,7 +31,8 @@ test('fusgato: every fixture the generator produced is lifted, structured and co
     assert.deepEqual(residualIndicators(r.output), [], f);
     assert.equal(r.report.unresolved.length, 0, f);
     assert.equal(r.confidence.level, 'high', f);
-    assert.match(r.output.replace(/\n--\s+/g, ' '), /Virtual machine \(FusGato\), lifted back to source/);
+    assert.match(detailsText(r.report), /Virtual machine \(FusGato\), lifted back to source/);
+    assert.match(headerOf(r.output), /^-- Unresolved: none \|/m, f);
     const orig = original(f);
     assert.ok(structureScore(orig, r.output) >= 0.9, `${f}: structure`);
     assert.ok(fidelity(orig, r.output).score >= 0.9, `${f}: fidelity`);

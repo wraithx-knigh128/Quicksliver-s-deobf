@@ -13,6 +13,7 @@ import { runSource } from '../src/sandbox/sandbox.js';
 import { buildRegVm, SUM, TABLES, CLOSURES, PRINT_FIRST, LABELS } from './helpers/regvm-synth.mjs';
 import { buildIb1Vm, SUM_PROGRAM } from './helpers/ib1-synth.mjs';
 import { available as oracleAvailable, runLua, stopOracle } from './helpers/lua-oracle.mjs';
+import { headerOf, detailsText } from './helpers/report-text.mjs';
 
 const run = (src) => { const r = runSource(src, { timeMs: 5000 }); return r.ok ? r.output : `ERROR ${r.error}`; };
 const lift = (src) => liftIronBrew1(parse(src));
@@ -187,7 +188,8 @@ test('pipeline: a register VM with no banner is lifted with its nested functions
   assert.equal(st.detail.mainPrototypeOnly, false);
   assert.match(st.detail.layout, /handler table, one record per instruction/);
   assert.equal(run(r.output), LABELS.CLOSURES, 'the delivered program behaves like the VM');
-  assert.ok(r.status.recovered.some((x) => /4 nested functions: instructions and constants read from the prototype records/.test(x.what)));
+  assert.ok(r.status.exact.some((x) => /4 nested functions: instructions and constants read from the prototype records/.test(x.what)));
+  assert.match(headerOf(r.output), /^-- Exact: .*4 nested functions.* \| Reconstructed: .*upvalues and parameters of nested functions/m);
   assert.ok(r.status.reconstructed.some((x) => /upvalues/.test(x.what)));
   assert.ok(!r.status.unresolved.some((x) => /nested function/.test(x.what)));
 });

@@ -271,13 +271,18 @@ export function initDeobPage(ctx) {
     if (R.status) {
       const S = R.status;
       const li = (x) => h('li', x.what, x.from && x.from.length ? h('span.faint', ` (${x.from.join(', ')})`) : null);
-      details.push(section('What the output is made of', `${S.recovered.length} recovered, ${S.reconstructed.length} reconstructed, ${S.unresolved.length} unresolved`, [
+      details.push(section('What the output is made of', `${S.exact.length} exact, ${S.reconstructed.length} reconstructed, ${S.unresolved.length} unresolved, ${S.cosmetic.length} cosmetic`, [
         h('p', S.summary),
-        S.recovered.length ? [h('p', h('b', 'Recovered from the file\u2019s own data')), h('ul', S.recovered.map(li))] : null,
+        S.exact.length ? [h('p', h('b', 'Exact'), ' (taken from the file\u2019s own data)'), h('ul', S.exact.map(li))] : null,
         S.reconstructed.length ? [h('p', h('b', 'Reconstructed by QuickSilver'), ' (same behaviour, not the original wording)'), h('ul', S.reconstructed.map(li))] : null,
         S.protectionRemoved.length ? [h('p', h('b', 'Removed because the obfuscator added it')), h('ul', S.protectionRemoved.map(li))] : null,
-        S.unresolved.length ? [h('p', h('b', 'Unresolved')), h('ul', S.unresolved.map((x) => h('li', x.what, x.missing ? ` \u2014 missing: ${x.missing}` : '', x.effect ? `; effect: ${x.effect}` : '')))] : null,
+        S.unresolved.length ? [h('p', h('b', 'Unresolved'), ' (what is missing, and what that does to the output)'), h('ul', S.unresolved.map((x) => h('li', x.what, x.missing ? ` \u2014 missing: ${x.missing}` : '', x.effect ? `; effect: ${x.effect}` : '')))] : h('p', h('b', 'Unresolved'), ': none'),
+        S.cosmetic.length ? [h('p', h('b', 'Cosmetic'), ' (no program logic changed)'), h('ul', S.cosmetic.map(li))] : h('p', h('b', 'Cosmetic'), ': none'),
       ].filter(Boolean).flat(), S.unresolved.length > 0));
+    }
+    // the recovery report's full analysis: the code header names the four categories only, so the long text lives here and in the Markdown
+    if (R.details && R.details.length) {
+      details.push(section('Analysis details', `${R.details.length} section${R.details.length === 1 ? '' : 's'}`, R.details.map((d) => [h('p', h('b', d.title)), h('ul', d.items.map((x) => h('li', x)))]).flat(), false));
     }
     // cosmetic cleanup (Junkie branding, banners, no-op boilerplate) is listed on its own: it is not reconstruction and changes no program logic
     for (const c of R.cosmetic || []) {
