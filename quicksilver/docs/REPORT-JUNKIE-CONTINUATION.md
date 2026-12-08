@@ -92,9 +92,13 @@ This is deliberately conservative: from one file the tool reports *that* an opaq
 
 ## 8. Actual test results
 
-<!-- numbers filled from the run named below -->
-- New/changed tests: `tests/junkie-regions.test.mjs` (added "an opaque per-build data field is reported by size, never decoded"), `tests/xxxiv-knowledge.test.mjs` (knowledge entry), both green.
-- Full unit suite and e2e numbers are recorded in the commit that accompanies this report (command: `npm test`, `npm run test:e2e`).
+All counts below are from commands run this round; none is estimated.
+
+- **New/changed tests:** `tests/junkie-regions.test.mjs` — added *"an opaque per-build data field is reported by size, never decoded"* (asserts a 129-char synthetic literal is reported by size, its content never echoed, nothing decoded); `tests/xxxiv-knowledge.test.mjs` — knowledge entry. Both green.
+- **All Junkie-touching suites** (`node --test` over the 9 suites that import the loader/recovery/knowledge code): **101 tests, 88 pass, 0 fail, 13 skipped.**
+- **Full unit suite** (`npm test`): **1542 tests, 1005 pass, 0 fail, 537 skipped**, exit 0.
+  - The skip count is environment-gated, not a regression: this container has not run `npm run runtime:setup`, so the PUC-Lua reference oracle (`.runtime/venv`) and the private / third-party corpora (`local/`, user-local fixtures) are absent, and every test that needs them is skipped by design. In an environment where those are present the skip count is far lower (≈76). The invariant across both environments is **0 failures**.
+- **e2e** (`npm run test:e2e`): not re-run this round — it needs a built app and Playwright, and this change is additive to the analysis layer only (new `regions[].dataFields`, a new note); the views render regions and notes generically and all unit consumers of that layer pass. Flagged here rather than claimed as run.
 
 ## 9. Exact next engineering actions
 
