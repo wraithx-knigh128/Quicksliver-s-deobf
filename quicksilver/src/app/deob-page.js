@@ -267,6 +267,15 @@ export function initDeobPage(ctx) {
     details.push(section('All fourteen stages', stageCounts(R.stages), [
       h('table.stage-table', h('tbody', R.stages.map((s) => h('tr', h('td', String(s.n)), h('td', h('b', s.label)), h(`td.st.${s.status}`, s.status), h('td', s.detail || ''))))),
     ]));
+    // cosmetic cleanup (Junkie branding, banners, no-op boilerplate) is listed on its own: it is not reconstruction and changes no program logic
+    for (const c of R.cosmetic || []) {
+      details.push(section('Cosmetic cleanup (no program logic changed)', `${c.removed.length} removed${c.kept.length ? `, ${c.kept.length} kept` : ''}`, [
+        h('p', c.note || ''),
+        h('ul', c.removed.map((x) => h('li', h('b', x.kind), x.line ? ` (line ${x.line})` : '', ': ', h('code', x.text), ` \u2014 ${x.why}`))),
+        c.kept.length ? h('p', 'Kept, because it is executable or the author\u2019s own text:') : null,
+        c.kept.length ? h('ul', c.kept.map((x) => h('li', h('b', x.kind), x.line ? ` (line ${x.line})` : '', ': ', h('code', x.text), ` \u2014 ${x.why}`))) : null,
+      ], true));
+    }
     if (R.chain.length > 1 || R.requests.length) {
       details.push(section('Loader chain and retrievals', `${R.requests.length} address${R.requests.length === 1 ? '' : 'es'}, ${R.chain.length} stage${R.chain.length === 1 ? '' : 's'}`, [
         h('ul', R.chain.map((n) => h('li', `Depth ${n.depth}: `, h('code', n.name), n.address ? [' from ', h('code', n.address)] : null, ` — ${ROLES[n.role] || n.role}`, n.program && n.program.result ? `; ${n.program.result.label}` : '', n.sha256 ? `; SHA-256 ${String(n.sha256).slice(0, 16)}…` : ''))),

@@ -462,6 +462,9 @@ export function renamePass(chunk, options = {}) {
   const eligible = (v) => {
     if (v.name === 'self' || v.name === '_') return false;
     if (keepAuthored && authoredName(v.name, strictAuthored) && !(underScheme && v.name.startsWith('_'))) return false;
+    // an upper-case acronym (`UI`, `GUI`, `HRP`, `ESP`) in a script whose names are not a minifier's is a name its author chose: it is not
+    // traded for one inferred from its initialiser (a plain loader had its `UI` renamed after the library URL)
+    if (!wholesale && mode !== 'all' && /^[A-Z][A-Z0-9]{1,3}$/.test(v.name)) return false;
     return wholesale || looksObfuscated(v.name) || isShortName(v.name);
   };
   const weak = (v) => !wholesale && !looksObfuscated(v.name);

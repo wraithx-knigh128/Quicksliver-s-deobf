@@ -13,7 +13,8 @@ import { detect } from '../detect/detect.js';
 import { foldPass } from '../passes/fold.js';
 import { simplifyMBA } from '../passes/mba.js';
 import { simplifyBit32Identities } from '../passes/bit32id.js';
-import { looksLikeJunkieLoader, holdOutProtectedLoader, restoreProtectedLoader } from './junkie.js';
+import { looksLikeJunkieLoader, holdOutProtectedLoader, restoreProtectedLoader, reverseProtectedLoader } from './junkie.js';
+import { junkieCleanup, mentionsJunkie } from './junkie-cleanup.js';
 import { simplifyPass, snapshotUnused } from '../passes/simplify.js';
 import { evaluatePass } from '../passes/evaluate.js';
 import { renamePass } from '../passes/rename.js';
@@ -447,16 +448,27 @@ export function recover(source, userOptions = {}) {
   const run = new Run(parsed.ast, options);
   if (keywordRepair) run.record('keyword.repair', 'Restore a keyword the generator renamed', { status: 'applied', changed: keywordRepair.count, detail: { keyword: keywordRepair.keyword, name: keywordRepair.name, places: keywordRepair.count, note: `the generator's renamer wrote every \`${keywordRepair.keyword}\` as ${keywordRepair.name}, so the script is not valid Lua as shipped; the name is never declared and stands exactly where \`${keywordRepair.keyword}\` is missing` }, ms: 0 });
   if (zarthaRepair) run.record('zartha.repair', 'Mend the line breaks the Zartha generator wrote as text', { status: 'applied', changed: zarthaRepair, detail: { places: zarthaRepair, note: 'the LOADBOOL template writes `\\n\\t` inside a string where it means a line break, so the script is not valid Lua as shipped' }, ms: 0 });
-  // Junkie: the protected-loader stub the service appends after the creator's UI Source is vendor delivery code, not the user's program. It is held out of
-  // the generic passes and put back exactly as shipped before printing (src/recover/junkie.js); the program it delivers is not in the file.
+  // Junkie, cosmetic: branding comments, banners and no-op boilerplate are removed and listed (src/recover/junkie-cleanup.js). Cosmetic only: no
+  // executable logic, and never authentication, licensing or anti-tamper code, is touched by this step.
+  if (options.junkieCleanup !== false && mentionsJunkie(source)) {
+    const t1 = now();
+    const c = junkieCleanup(run.ast);
+    if (c.changed || c.kept.length) run.record('junkie.cleanup', 'Remove Junkie branding and non-functional boilerplate (cosmetic: no program logic changed)', { status: c.changed ? 'applied' : 'no-op', changed: c.changed, ms: now() - t1, detail: c });
+  }
+  // Junkie: the protected-loader stub the service appends after the creator's UI Source is vendor delivery code, not the user's program. It is held
+  // out of the generic passes (they would rename it as if it were the user's obfuscated program), reversed on its own terms (constants folded, names
+  // as shipped, each stage labelled; src/recover/junkie.js) and put back before printing. The program it delivers is not in the file.
   let junkieHeld = null;
   if (looksLikeJunkieLoader(source)) {
     const h = holdOutProtectedLoader(run.ast);
     if (h.held) {
       junkieHeld = h.held;
-      run.record('junkie.protected-loader', 'Leave Junkie\u2019s protected loader exactly as shipped (the program it delivers is not in this file)', { status: 'applied', changed: 0, ms: 0, detail: { programInFile: false, family: 'junkie', heldStatements: h.info.statements, why: 'This is a Junkie loader: the creator\u2019s UI configuration is in the file, and the protected loader that follows it authenticates at run time and delivers the creator\u2019s program from the service. That program is not in this file, so none of it is reconstructed here.', note: 'Junkie places its protected loader after the creator\u2019s UI Source; it authenticates at run time and delivers the creator\u2019s code from the service, so that code is not part of this file. The loader is not decoded, simplified or renamed here.' } });
+      const t1 = now();
+      let rv = null;
+      try { rv = reverseProtectedLoader(h.held.node); } catch (e) { rv = { error: String(e && e.message || e), folded: 0, noOps: [], stages: [] }; }
+      run.record('junkie.protected-loader', 'Reverse Junkie\u2019s protected loader statically (the program it delivers is not in this file)', { status: 'applied', changed: rv.folded + rv.stages.length, ms: now() - t1, detail: { programInFile: false, family: 'junkie', heldStatements: h.info.statements, reversed: !rv.error, stages: rv.stages, folded: rv.folded, noOps: rv.noOps, ...(rv.error ? { error: rv.error } : {}), why: 'This is a Junkie loader: the creator\u2019s UI configuration is in the file, and the protected loader that follows it authenticates at run time and delivers the creator\u2019s program from the service. That program is not in this file, so none of it is reconstructed here.', note: 'The protected loader is plain Lua. It was reversed statically: constants simplified, every identifier kept as shipped, and each stage labelled from its structure (key read, failure handler, request probe, delivery request, denial handling, link follow, load and run). Its authentication logic is unchanged. Nothing was run and the delivery route was not called.' } });
     } else {
-      run.record('junkie.protected-loader', 'Leave Junkie\u2019s protected loader exactly as shipped (not possible here)', { status: 'skipped', changed: 0, ms: 0, detail: h.skipped });
+      run.record('junkie.protected-loader', 'Reverse Junkie\u2019s protected loader statically (not possible here)', { status: 'skipped', changed: 0, ms: 0, detail: h.skipped });
     }
   }
   // after a layer is unwrapped: add what the payload shows to what the wrapper showed

@@ -19,11 +19,13 @@
 
 import { walk } from '../core/walk.js';
 import { analyze } from '../core/scope.js';
-import { ANTITAMPER_RE, describeProtectedLoader, protectedLoaderSentence } from '../loader/junkie.js';
+import { print } from '../core/printer.js';
+import { foldPass } from '../passes/fold.js';
+import { describeProtectedLoader, protectedLoaderSentence, isProtectedLoaderStmt, hasProtectedLoaderText } from '../loader/junkie.js';
 
 /** Cheap test on the source text: does it carry Junkie's tamper-warning template at all? */
 export function looksLikeJunkieLoader(source) {
-  return typeof source === 'string' && ANTITAMPER_RE.test(source);
+  return hasProtectedLoaderText(source);
 }
 
 /** The top-level `do ... end` statement that carries the template, searched from the end (it is appended after the creator's UI Source). */
@@ -32,7 +34,7 @@ export function findProtectedLoader(ast) {
   if (!Array.isArray(body)) return null;
   for (let i = body.length - 1; i >= 0; i--) {
     const s = body[i];
-    if (s && s.type === 'Do' && ANTITAMPER_RE.test(JSON.stringify(s))) return { index: i, node: s };
+    if (isProtectedLoaderStmt(s)) return { index: i, node: s };
   }
   return null;
 }
@@ -112,7 +114,7 @@ export function regionComments(node) {
     ],
     loader: [
       comment('==[ Junkie protected loader: service code, not the creator\'s program ]==========================='),
-      ...wrap(`Appended by Junkie. It ${protectedLoaderSentence(d)}. That program is held server-side behind the key, so it is not in this file: payload unavailable. Left exactly as shipped: not decoded, renamed, simplified or run, and the delivery route was not called.`).map(comment),
+      ...wrap(`Appended by Junkie. It ${protectedLoaderSentence(d)}. That program is held server-side behind the key, so it is not in this file: payload unavailable. Reversed statically below: constants simplified, every identifier as shipped, each stage labelled [Junkie loader]. Its key check, request and kick logic are all still there; nothing was run and the delivery route was not called.`).map(comment),
     ],
   };
 }
@@ -125,4 +127,115 @@ function labelRegions(ast, at, node) {
   const strip = (list) => (list || []).filter((x) => !x.region && !(x.kind === 'line' && ours.has(x.text)));
   node.comments = [...c.loader, ...strip(node.comments)];
   if (at > 0 && ast.body[0]) ast.body[0].comments = [...c.creator, ...strip(ast.body[0].comments)];
+}
+
+
+// ---- static reversal of the protected loader --------------------------------------------------------------------------------------------------
+//
+// The stub is plain Lua (docs/research/junkie-antitamper.md): no VM, no encoded payload. Reversing it therefore means making it readable and saying
+// what each part does, read from its own structure:
+//   1. constant expressions are folded (foldPass) — identifiers are never renamed, so every name is the one Junkie shipped;
+//   2. each recognised stage gets a `[Junkie loader]` comment: key read, failure handler, request-function probe, guards, the timed request wrapper,
+//      the delivery request, denial handling, the link/redirect follow, and the final load-and-run of the delivered body.
+// Nothing is removed from its logic: the key read, the request, the denial handling and the kick all stay exactly as they behave. A statement that
+// folding turns into a no-op is listed in the result, never dropped silently. The program it fetches is not in the file and is not fetched.
+
+const STAGE_TAG = '[Junkie loader]';
+const stageComments = (n, title, what) => {
+  const [first, ...rest] = wrap(`${STAGE_TAG} ${n}. ${title}: ${what}`, 108);
+  const more = rest.length ? wrap(rest.join(' '), 108 - STAGE_TAG.length - 4) : [];
+  return [first, ...more.map((l) => `${STAGE_TAG}    ${l}`)].map((l) => ({ kind: 'line', text: ` ${l}`, stage: true }));
+};
+const isStageComment = (c) => c && (c.stage || (c.kind === 'line' && typeof c.text === 'string' && c.text.startsWith(` ${STAGE_TAG}`)));
+const J = (n) => JSON.stringify(n);
+const localName = (s) => (s && (s.type === 'Local' || s.type === 'LocalFunction') ? (s.type === 'Local' ? s.ids.map((i) => i.name) : [s.id.name]) : []);
+const readsName = (node, name) => { let hit = false; walk(node, (x) => { if (hit) return false; if (x.type === 'Name' && x.name === name) hit = true; return undefined; }); return hit; };
+const returnsIn = (body) => Array.isArray(body) && body.some((s) => s.type === 'Return');
+const callsName = (node, name) => { let hit = false; walk(node, (x) => { if (hit) return false; if (x.type === 'Call' && x.fn && x.fn.type === 'Name' && x.fn.name === name) hit = true; return undefined; }); return hit; };
+
+/** Recognise the stages of the stub, top-level statement by statement. Each matcher reads structure only. */
+function stagesOf(body, d) {
+  const found = [];
+  const names = {};
+  for (let i = 0; i < body.length; i++) {
+    const s = body[i];
+    const js = J(s);
+    let st = null;
+    if (s.type === 'Local' && /"SCRIPT_KEY"/.test(js)) {
+      names.key = localName(s)[0];
+      st = ['key read', `\`${names.key}\` is the user's licence key, taken from getgenv().SCRIPT_KEY (or a SCRIPT_KEY global). Nothing in this file checks it: it is only sent to the service, which decides.`];
+    } else if (s.type === 'LocalFunction' && /"name":"Kick"/.test(js)) {
+      names.fail = localName(s)[0];
+      st = ['failure handler', `\`${names.fail}(message)\` warns, then kicks the player with the message${/ErrorPrompt/.test(js) ? ' and fills in Roblox’s error prompt' : ''}. Every refusal below ends here.`];
+    } else if (s.type === 'Local' && /"http_request"|"syn"/.test(js) && /"request"/.test(js)) {
+      names.req = localName(s)[0];
+      const probes = ['syn.request', 'request', 'http_request', 'http.request'].filter((p) => js.includes(`"${p.split('.').pop()}"`));
+      st = ['request function probe', `\`${names.req}\` is the executor's HTTP request function, the first of ${probes.join(', ')} that exists. This is the only environment check: the loader needs an executor to make the request.`];
+    } else if (s.type === 'If' && names.key && s.clauses.length === 1 && readsName(s.clauses[0].cond, names.key) && returnsIn(s.clauses[0].body)) {
+      st = ['guard: no key', `without a string key it calls the failure handler and stops.`];
+    } else if (s.type === 'If' && names.req && s.clauses.length === 1 && readsName(s.clauses[0].cond, names.req) && returnsIn(s.clauses[0].body)) {
+      st = ['guard: no request function', 'without an executor request function it warns and stops.'];
+    } else if (s.type === 'LocalFunction' && /"clock"/.test(js) && /"spawn"/.test(js)) {
+      names.send = localName(s)[0];
+      let limit = null;
+      walk(s, (x) => { if (x.type === 'Binary' && x.op === '>' && x.right && x.right.type === 'Number') limit = x.right.value; return undefined; });
+      st = ['timed request wrapper', `\`${names.send}(options)\` runs the request on its own task and gives up after ${limit != null ? `${limit} seconds` : 'a timeout'} (os.clock), so a hung request cannot hang the script.`];
+    } else if (s.type === 'Local' && DELIVERY_URL_IN(js)) {
+      const route = d.deliveryPath ? `${d.deliveryHost}${d.deliveryPath}` : 'the delivery route';
+      st = ['delivery request', `${d.method || 'sends'} the key as the request body to ${route}${d.scriptId ? ` (script ${d.scriptId})` : ''}. This is where the service authenticates the key. It was not called here.`];
+    } else if (s.type === 'Local' && names.send && callsName(s, names.send)) {
+      st = ['request', `a request through \`${names.send}\`.`];
+    } else if ((s.type === 'If' || s.type === 'Local') && /LDR(?:%-|-)DENIED/.test(js)) {
+      st = ['denial handling', 'a 400/401/403 answer whose first line is LDR-DENIED or LDR-DENIED:REASON (with an optional message line, at most 512 bytes) is shown through the failure handler, and the loader stops.'];
+    } else if (s.type === 'Local' && /"StatusCode"/.test(js) && /"Body"/.test(js) && i + 1 < body.length && /LDR(?:%-|-)DENIED/.test(J(body[i + 1]))) {
+      st = ['denial check', 'reads the error body of a refused request (400, 401 or 403).'];
+    } else if (s.type === 'If' && /"https:\/\/"/.test(js) && /"GET"/.test(js)) {
+      st = ['link follow', 'a 200 answer whose body is an https:// link is fetched again with GET: the accepted key is answered with where the program is.'];
+    } else if (s.type === 'If' && /"StatusCode"/.test(js) && returnsIn(s.clauses[0].body) && !/LDR/.test(js)) {
+      st = ['final check', 'anything but a 200 with a non-empty body: warn and stop.'];
+    } else if (s.type === 'Local' && (callsName(s, 'loadstring') || callsName(s, 'load'))) {
+      names.fn = localName(s)[localName(s).length - 1];
+      st = ['compile the delivered body', `\`${names.fn}\` = loadstring(body): the body the service returned, which is the creator's Original Code. It is not in this file.`];
+    } else if (s.type === 'If' && names.fn && readsName(s.clauses[0].cond, names.fn) && returnsIn(s.clauses[0].body)) {
+      st = ['compile check', 'if the body did not compile: warn and stop.'];
+    } else if (s.type === 'CallStmt' && names.fn && s.call.type === 'Call' && s.call.fn.type === 'Name' && s.call.fn.name === names.fn) {
+      st = ['run', `runs the delivered program. Everything after this point is the creator's program, which only the service holds.`];
+    }
+    if (st) found.push({ index: i, title: st[0], what: st[1], line: s.line || null });
+  }
+  return found;
+}
+const DELIVERY_URL_IN = (js) => /\/api\/v1\/luascripts\/delivery\//.test(js) && /"Url"/.test(js);
+
+/**
+ * Reverse the protected loader in place: fold its constants (names untouched) and label its stages.
+ * @param {object} node the stub's Do statement
+ * @returns {{folded:number, noOps:object[], stages:object[]}}
+ */
+export function reverseProtectedLoader(node) {
+  const out = { folded: 0, noOps: [], stages: [] };
+  if (!node || node.type !== 'Do' || !Array.isArray(node.body)) return out;
+  // statements folding may turn into nothing: remembered with their text, so their removal is reported
+  const callStmts = [];
+  walk(node, (n) => { if (n.type === 'CallStmt') callStmts.push({ n, text: print({ type: 'Chunk', body: [n] }, { comments: false }).trim(), line: n.line || null }); return undefined; });
+  const endComments = node.body.endComments;
+  const chunk = { type: 'Chunk', body: node.body };
+  const r = foldPass(chunk);
+  node.body = chunk.body;
+  if (endComments && !node.body.endComments) node.body.endComments = endComments;
+  out.folded = (r && r.changed) || 0;
+  const still = new Set();
+  walk(node, (n) => { if (n.type === 'CallStmt') still.add(n); return undefined; });
+  for (const c of callStmts) if (!still.has(c.n)) out.noOps.push({ line: c.line, text: c.text.length > 160 ? `${c.text.slice(0, 157)}...` : c.text, why: 'a call on constants whose result nothing uses: folding showed it has no effect' });
+  // stage labels: earlier labels (the site pipeline re-enters recovery) are dropped first, so each stage is labelled once
+  for (const s of node.body) if (s.comments) s.comments = s.comments.filter((c) => !isStageComment(c));
+  const d = describeProtectedLoader(node);
+  const stages = stagesOf(node.body, d);
+  stages.forEach((st, k) => {
+    const s = node.body[st.index];
+    s.comments = [...stageComments(k + 1, st.title, st.what), ...(s.comments || [])];
+    if (st.index > 0) s.blankBefore = true;   // a labelled statement is printed after a blank line (and reads back that way)
+    out.stages.push({ n: k + 1, stage: st.title, line: st.line, what: st.what });
+  });
+  return out;
 }

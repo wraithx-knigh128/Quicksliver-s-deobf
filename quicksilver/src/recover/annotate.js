@@ -122,7 +122,7 @@ export function buildReport({ detection, steps, confidence, adaptive, vm = null 
   const remote = adaptive && adaptive.residual ? adaptive.residual.filter((x) => x.kind === 'remote-loader') : [];
   const checks = (confidence.reasons || []).filter((r) => r.effect === 0).map((r) => r.text);
 
-  const applied = steps.filter((s) => s.status === 'applied' && s.changed > 0).map((s) => ({ id: s.id, label: s.label, changed: s.changed }));
+  const applied = steps.filter((s) => s.status === 'applied' && s.changed > 0).map((s) => ({ id: s.id, label: s.label, changed: s.changed, ...(s.detail && s.detail.cosmetic ? { detail: { cosmetic: true, removed: s.detail.removed || [], keptTotal: s.detail.keptTotal || 0 } } : {}) }));
   const notApplied = steps
     .filter((s) => s.status === 'skipped' || s.status === 'failed')
     .map((s) => ({ id: s.id, label: s.label, status: s.status, why: s.detail && typeof s.detail === 'string' ? s.detail : s.error || '' }));
@@ -150,8 +150,16 @@ export function buildReport({ detection, steps, confidence, adaptive, vm = null 
     lines.push(...wrap(`No known tool matches; by what it is made of this is ${c.label}.${c.note ? ` ${c.note}` : ''}`, '-- ', '--   '));
     for (const e of (c.evidence || []).slice(0, 4)) lines.push(...wrap(`* ${e}`, '--   ', '--     '));
   }
-  if (applied.length) {
-    lines.push(...wrap(`Done: ${applied.slice(0, 8).map((s) => `${s.id} (${s.changed})`).join(', ')}${applied.length > 8 ? `, and ${applied.length - 8} more` : ''}.`, '-- ', '--   '));
+  // cosmetic cleanup (branding, banners, no-op boilerplate) is not reconstruction: it is reported on its own line, and not counted as done work
+  const cosmetic = applied.filter((s) => s.detail && s.detail.cosmetic);
+  const reconstruction = applied.filter((s) => !cosmetic.includes(s));
+  if (reconstruction.length) {
+    lines.push(...wrap(`Done: ${reconstruction.slice(0, 8).map((s) => `${s.id} (${s.changed})`).join(', ')}${reconstruction.length > 8 ? `, and ${reconstruction.length - 8} more` : ''}.`, '-- ', '--   '));
+  }
+  for (const s of cosmetic) {
+    const removed = (s.detail.removed || []);
+    const kinds = [...new Set(removed.map((x) => x.kind))];
+    lines.push(...wrap(`Cosmetic cleanup, no program logic changed (${s.id}): removed ${removed.length} item(s) of branding or no-op boilerplate (${kinds.join(', ')}).${s.detail.keptTotal ? ` Kept ${s.detail.keptTotal} item(s) that mention it but are executable or the author's own text.` : ''} The list is in the report.`, '-- ', '--   '));
   }
   if (notApplied.length) {
     lines.push(...wrap(`Not done: ${notApplied.slice(0, 5).map((s) => `${s.id}${s.why ? ` (${String(s.why).slice(0, 80)})` : ''}`).join('; ')}.`, '-- ', '--   '));

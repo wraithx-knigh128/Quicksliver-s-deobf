@@ -71,6 +71,19 @@ const memberKey = (node) => {
 const UI_LIBRARY_RE = /https?:\/\/cdn\.jnkie\.com\/([A-Za-z0-9._-]+\.lua)\b/i;
 const isSha256Lua = (name) => /^[0-9a-f]{64}\.lua$/i.test(name);
 export const ANTITAMPER_RE = /JNKIE Loader|tampering or debugging of protected scripts|global blacklist from JNKIE/i;
+// The protected loader's structure without its warning text (the cleanup step removes that no-op marker as branding): a `do ... end` that reads
+// SCRIPT_KEY and sends a request to a `luascripts/delivery` route. Either form identifies the stub.
+export const DELIVERY_SHAPE_RE = /\/api\/v1\/luascripts\/delivery\//;
+/** Is this top-level statement Junkie's protected loader (by its warning template, or by its key read plus delivery route)? */
+export function isProtectedLoaderStmt(s) {
+  if (!s || s.type !== 'Do') return false;
+  const j = JSON.stringify(s);
+  return ANTITAMPER_RE.test(j) || (DELIVERY_SHAPE_RE.test(j) && /SCRIPT_KEY/.test(j));
+}
+/** The same test on source text. */
+export function hasProtectedLoaderText(source) {
+  return typeof source === 'string' && (ANTITAMPER_RE.test(source) || (DELIVERY_SHAPE_RE.test(source) && /SCRIPT_KEY/.test(source)));
+}
 
 // The protected loader's delivery request: `{ Url = "https://api.jnkie.com/api/v1/luascripts/delivery/<id>?…", Method = "POST", Body = <key> }`.
 const DELIVERY_URL_RE = /^https?:\/\/api\.jnkie\.com(\/api\/v1\/luascripts\/delivery\/)([0-9A-Za-z._-]{8,128})/i;
@@ -128,7 +141,7 @@ function splitRegions(ast, source) {
   if (!ast || !Array.isArray(ast.body)) return null;
   const lastLine = source.split('\n').length;
   let loaderAt = -1;
-  for (let i = ast.body.length - 1; i >= 0; i--) { const s = ast.body[i]; if (s && s.type === 'Do' && ANTITAMPER_RE.test(JSON.stringify(s))) { loaderAt = i; break; } }
+  for (let i = ast.body.length - 1; i >= 0; i--) { if (isProtectedLoaderStmt(ast.body[i])) { loaderAt = i; break; } }
   const regions = [];
   const creator = loaderAt < 0 ? ast.body : ast.body.slice(0, loaderAt);
   if (creator.length) {
@@ -256,7 +269,7 @@ export function analyzeJunkie(source) {
         add({ kind: 'launch', token: null, line: n.line || null, config: cfg });
       }
       // the appended anti-tamper guard block: a `do ... end` that carries the JNKIE tamper-warning template
-      if (n.type === 'Do' && ANTITAMPER_RE.test(JSON.stringify(n))) add({ kind: 'anti-tamper', token: null, line: n.line || null });
+      if (isProtectedLoaderStmt(n)) add({ kind: 'anti-tamper', token: null, line: n.line || null });
       // the UI library's success callback (`X.Callbacks.OnSuccess = function() ... end`, or an OnSuccess field of a table): in the documented
       // external-loader pattern the hub's own script address sits inside it, behind the key UI. Those addresses are recorded as gated.
       if (n.type === 'Assign' && Array.isArray(n.targets) && Array.isArray(n.values)) {

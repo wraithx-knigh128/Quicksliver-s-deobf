@@ -16,6 +16,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parse } from '../src/core/parser.js';
 import { print } from '../src/core/printer.js';
+import { walk } from '../src/core/walk.js';
 import { recover } from '../src/recover/pipeline.js';
 import { recoverSource } from '../src/api.js';
 import { findProtectedLoader, holdOutProtectedLoader, restoreProtectedLoader, looksLikeJunkieLoader } from '../src/recover/junkie.js';
@@ -67,19 +68,24 @@ test('the protected loader is recognised by its template, only when the template
   assert.ok(found && found.node.type === 'Do');
 });
 
-test('held out: the stub comes back exactly as shipped, while the rest of the file still goes through the passes', () => {
+test('held out of the generic passes, then reversed on its own terms: constants folded, every name as shipped, stages labelled', () => {
   const src = uiLoader('local folded = 10 * 10\nprint(folded)');
   const r = recover(src, { annotate: false });
   assert.equal(r.ok, true);
   const step = r.steps.find((s) => s.id === 'junkie.protected-loader');
   assert.equal(step.status, 'applied');
   assert.equal(step.detail.programInFile, false);
-  // the stub is untouched: its constant expressions are not folded and its locals are not renamed
-  assert.match(r.output, /1 \+ 2/);
-  assert.match(r.output, /"x" \.\. "y"/);
+  assert.equal(step.detail.reversed, true);
+  // reversed: its constant expressions are folded ...
+  assert.doesNotMatch(r.output, /1 \+ 2/);
+  assert.match(r.output, /local a, b = 3, "xy"/);
+  // ... but nothing is renamed (the generic rename pass never sees it): every local keeps the name Junkie shipped
   const before = findProtectedLoader(parse(src));
   const after = findProtectedLoader(parse(r.output));
-  assert.equal(printCode(after.node), printCode(before.node), 'the stub\'s code prints identically before and after');
+  const names = (n) => { const out = []; walk(n, (x) => { if (x.type === 'Id') out.push(x.name); return undefined; }); return out; };
+  assert.deepEqual(names(after.node), names(before.node), 'the stub declares exactly the same names, in the same order');
+  // the tamper-warning string the stub uses is executable (it is passed to f), so it stays
+  assert.ok(r.output.includes(WARNING));
   // labelled as the service's code, not the creator's program, once (the site pipeline re-enters recovery)
   assert.equal((r.output.match(/==\[ Junkie protected loader: service code, not the creator's program \]/g) || []).length, 1);
   assert.equal((r.output.match(/==\[ creator code \]/g) || []).length, 1);
@@ -201,8 +207,9 @@ function deps(servedUrl, body) {
 }
 
 // the real stubs are ~500 AST nodes, which is what makes the analyser call such a file "a program with a program of its own" (nodes > 400);
-// the synthetic stub is padded to the same size so this test exercises that shape
-const paddedLoader = () => uiLoader().replace('local _ = f(_w)', `${Array.from({ length: 70 }, (_, i) => `local pad${i} = ${i} * 2`).join('\n  ')}\n  local _ = f(_w)`);
+// the synthetic stub is padded to the same size so this test exercises that shape. The padding is not constant (the stub is reversed, and its
+// constants are folded, before the file is examined again), like the real stub's statements, which are requests, tests and calls
+const paddedLoader = () => uiLoader().replace('local _ = f(_w)', `${Array.from({ length: 70 }, (_, i) => `local pad${i} = f(tostring(game.PlaceId + ${i}))`).join('\n  ')}\n  local _ = f(_w)`);
 
 test('unified pipeline, pasted: nothing is fetched, the verdict is payload unavailable, and stage 2 says what the file is made of', async () => {
   const text = paddedLoader();
@@ -234,7 +241,7 @@ test('unified pipeline, by URL: only the documented public download is fetched, 
 // --- the two supplied samples (skip when absent) -----------------------------------------------------------------------------------------------
 
 for (const name of ['SakuraUI_loader.lua', 'ArqelUI_loader.lua']) {
-  test(`supplied ${name}: the pipeline leaves the stub and the creator’s statements unchanged, and says the program is not in the file`, (t) => {
+  test(`supplied ${name}: the pipeline reverses the stub with its logic intact, leaves the creator’s statements unchanged, and says the program is not in the file`, (t) => {
     const skip = missing(name);
     if (skip) return t.skip(skip);
     const source = read(name);
@@ -245,7 +252,11 @@ for (const name of ['SakuraUI_loader.lua', 'ArqelUI_loader.lua']) {
     const ai = findProtectedLoader(a);
     const bi = findProtectedLoader(b);
     assert.ok(ai && bi, 'the stub is still recognisable in the output (the generic passes did not rewrite it)');
-    assert.equal(printStmt(b.body[bi.index]), printStmt(a.body[ai.index]), 'the stub is identical to the shipped one');
+    // reversed, not rewritten: every name it declares is the shipped one, and its key read, request, kick and loadstring are all still there
+    const names = (n) => { const o = []; walk(n, (x) => { if (x.type === 'Id') o.push(x.name); return undefined; }); return o; };
+    assert.deepEqual(names(b.body[bi.index]), names(a.body[ai.index]), 'the stub declares the same names as the shipped one');
+    const stubText = printStmt(b.body[bi.index]);
+    for (const k of ['SCRIPT_KEY', 'luascripts/delivery/', ':Kick(', 'loadstring(']) assert.ok(stubText.includes(k), `${k} is still in the stub`);
     assert.equal(bi.index, ai.index, 'at the same position');
     const rest = (ast, skipAt) => ast.body.filter((_, i) => i !== skipAt).map(printStmt);
     assert.deepEqual(rest(b, bi.index), rest(a, ai.index), 'the creator’s statements print identically (comments are not recovered, by design)');

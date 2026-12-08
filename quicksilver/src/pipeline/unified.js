@@ -125,6 +125,7 @@ export async function deobfuscate(input, deps, opts = {}) {
   const startedAt = {};
   const R = {
     stages, chain: [], requests: [], retrievals: 0,
+    cosmetic: [],            // cosmetic cleanup per program (Junkie branding etc.): what was removed and kept; not reconstruction
     source: null,            // { class, label, message, address, retryAfter? }
     final: null,             // { name, output, outcome, isPayload, node }
     verdict: null,           // classifyOutcome() of what is delivered
@@ -550,10 +551,16 @@ export async function deobfuscate(input, deps, opts = {}) {
     const steps = r.steps || [];
     const det = node.detection || {};
     const traits = (det.traits || []).map((t) => t.label || t.id).filter(Boolean);
-    const applied = steps.filter((s) => s.status === 'applied');
-    set('transform', 'done', `${applied.length ? `${plural(applied.length, 'transformation')} undone` : 'No transformation had to be undone'}${traits.length ? `; protections seen: ${traits.slice(0, 6).join(', ')}` : ''}.`);
+    // cosmetic cleanup (branding, banners, no-op boilerplate) is kept apart from reconstruction: it is not "a transformation undone"
+    const isCosmetic = (s) => !!(s.detail && s.detail.cosmetic);
+    const cosmetic = steps.filter((s) => s.status === 'applied' && isCosmetic(s));
+    const applied = steps.filter((s) => s.status === 'applied' && !isCosmetic(s));
+    const removed = cosmetic.flatMap((s) => s.detail.removed || []);
+    const cosmeticNote = removed.length ? `; cosmetic cleanup, no program logic changed: ${plural(removed.length, 'item')} of branding or no-op boilerplate removed (${[...new Set(removed.map((x) => x.kind))].join(', ')})` : '';
+    if (removed.length) R.cosmetic = R.cosmetic.concat(cosmetic.map((s) => ({ step: s.id, removed: s.detail.removed, kept: s.detail.kept || [], note: s.detail.note })));
+    set('transform', 'done', `${applied.length ? `${plural(applied.length, 'transformation')} undone` : 'No transformation had to be undone'}${traits.length ? `; protections seen: ${traits.slice(0, 6).join(', ')}` : ''}${cosmeticNote}.`);
     for (const g of ['strings', 'vm', 'flow', 'functions']) {
-      const mine = steps.filter((s) => groupOf(s.id) === g);
+      const mine = steps.filter((s) => groupOf(s.id) === g && !isCosmetic(s));
       const did = mine.filter((s) => s.status === 'applied');
       const changed = did.reduce((a, s) => a + (s.changed || 0), 0);
       let detail = did.length ? `${did.map((s) => s.label || s.id).slice(0, 4).join('; ')}${did.length > 4 ? ` (+${did.length - 4} more)` : ''} — ${plural(changed, 'change')}.` : mine.length ? 'Checked; nothing of this kind to undo.' : 'Not needed for this input.';
@@ -706,6 +713,12 @@ export function unifiedMarkdown(R, { name = 'input' } = {}) {
     L.push('## Chain', '');
     for (const n of R.chain) L.push(`- depth ${n.depth}: \`${n.name}\`${n.address ? ` from ${n.address}` : ''} — ${ROLES[n.role] || n.role}${n.program && n.program.result ? `; ${n.program.result.label}` : ''}${n.sha256 ? `; SHA-256 ${n.sha256}` : ''}`);
     for (const r of R.requests) L.push(`- request \`${r.api}\` → \`${r.address}\`: ${r.outcome || '—'}${r.reason ? ` (${r.reason})` : ''}`);
+    L.push('');
+  }
+  for (const c of R.cosmetic || []) {
+    L.push('## Cosmetic cleanup (no program logic changed)', '', c.note || '', '');
+    for (const x of c.removed) L.push(`- removed **${x.kind}**${x.line ? ` (line ${x.line})` : ''}: \`${String(x.text).replace(/`/g, "'")}\` — ${x.why}`);
+    for (const x of c.kept) L.push(`- kept **${x.kind}**${x.line ? ` (line ${x.line})` : ''}: \`${String(x.text).replace(/`/g, "'")}\` — ${x.why}`);
     L.push('');
   }
   for (const n of R.notes) L.push(`> ${n.text}`);

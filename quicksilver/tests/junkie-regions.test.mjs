@@ -16,6 +16,7 @@ import { recoverSource } from '../src/api.js';
 import { parse } from '../src/core/parser.js';
 import { print } from '../src/core/printer.js';
 import { findProtectedLoader } from '../src/recover/junkie.js';
+import { foldPass } from '../src/passes/fold.js';
 
 const ID = 'ab'.repeat(32);
 const STUB = `do
@@ -71,7 +72,7 @@ test('junkie regions: the delivery route is read from the request that names it,
   assert.doesNotMatch(s, new RegExp(ID), 'the full script id is not repeated');
 });
 
-test('junkie regions: the delivered output is labelled once per region and the loader\'s code is as shipped', () => {
+test('junkie regions: the delivered output is labelled once per region and the loader is reversed, its logic intact', () => {
   for (const nexus of [false, true]) {
     const r = recoverSource(SCRIPT, { nexus });
     const out = r.output;
@@ -83,8 +84,21 @@ test('junkie regions: the delivered output is labelled once per region and the l
     assert.doesNotMatch(out, /MOSTLY RECOVERED|^-- Result: RECOVERED/m, `nexus=${nexus}: the creator's code being readable is not reported as the program recovered`);
     // eslint-disable-next-line no-control-regex
     assert.doesNotMatch(out.slice(out.indexOf('==[ creator')), /[^\x00-\x7f]/, 'labels are ASCII');
-    const code = (s) => print({ type: 'Chunk', body: [findProtectedLoader(parse(s)).node] }, { comments: false });
-    assert.equal(code(out), code(SCRIPT), `nexus=${nexus}: the loader's statements are exactly as shipped`);
+    // reversed, not rewritten: the loader's statements are the shipped ones, except the no-op tamper-warning marker, which the cleanup step
+    // removed and reported; every stage is labelled; the key read, the delivery request, the denial kick and the final loadstring all stay
+    const code = (s) => print({ type: 'Chunk', body: [findProtectedLoader(parse(s)).node] }, { comments: false, blankLines: 'none' });
+    // the expectation is the shipped stub, marker line deleted, with constant folding applied (folding also drops redundant parentheses)
+    const shippedWithoutMarker = parse(SCRIPT.replace(/^\s*\("JNKIE Loader[^\n]*\n/m, ''));
+    const stub = findProtectedLoader(shippedWithoutMarker).node;
+    const folded = { type: 'Chunk', body: stub.body };
+    foldPass(folded);
+    stub.body = folded.body;
+    assert.equal(code(out), print({ type: 'Chunk', body: [stub] }, { comments: false, blankLines: 'none' }), `nexus=${nexus}: the loader's statements are the shipped ones minus the no-op marker, folded`);
+    for (const kept of ['getgenv().SCRIPT_KEY', 'Method = "POST"', ':Kick(h)', 'loadstring(x.Body)', 'LDR-DENIED']) assert.ok(out.includes(kept), `nexus=${nexus}: ${kept} is still there`);
+    assert.match(out, /-- \[Junkie loader\] 1\. key read:/);
+    assert.match(out, /-- \[Junkie loader\] \d+\. delivery request: POST the key/);
+    const cleanup = r.steps.find((s) => s.id === 'junkie.cleanup');
+    assert.ok(cleanup && cleanup.detail.removed.some((x) => x.kind === 'deterrent-marker'), `nexus=${nexus}: the marker's removal is reported`);
   }
 });
 
