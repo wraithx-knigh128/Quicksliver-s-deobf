@@ -37,8 +37,11 @@ test('a devirtualised VM: instructions and constants are recovered, statements r
   // said once: the report's own line about the same nested function is not repeated as a second item
   assert.equal(S.unresolved.filter((x) => /nested function/i.test(x.what)).length, 1);
   const head = unwrap(r.output);
-  assert.match(head, /Recovered from the file’s own data: the ironbrew1 VM program/);
-  assert.match(head, /Reconstructed by QuickSilver \(same behaviour, not the original wording\): statements/);
+  assert.match(head, /Recovered, exact from the file: the ironbrew1 VM program \(instructions and constants\)/);
+  assert.match(head, /Reconstructed by QuickSilver \(same behaviour, not the original wording\): statements and control flow/);
+  // the header stays short: the full wording is in the status, the page and the Markdown export
+  const report = r.output.slice(0, r.output.indexOf('-- (end of report)'));
+  assert.ok(report.split('\n').filter((l) => /^-- (Recovered, exact|Reconstructed by)|^--   /.test(l)).length <= 12);
 });
 
 test('a devirtualised VM with no nested function has no unresolved VM item', () => {

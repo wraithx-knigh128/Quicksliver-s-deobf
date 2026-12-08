@@ -62,7 +62,8 @@ budget. It was stopped before the first VM instruction.
    - **cosmetic**: removed text that changed no logic;
    - **removed protection**: checks the obfuscator added.
 
-   The status appears in the report header, the page ("What the output is made of") and the Markdown export.
+   The report header names each item in two to four short lines. The full wording, with what is missing and its effect for each
+   unresolved item, is in the result, on the page ("What the output is made of") and in the Markdown export.
 6. **Regression.** Full unit suite: 0 failures (numbers in §6). The new suites pass:
    - 12 IronBrew 1 tests, which include behavioural equivalence over 6 builds each;
    - 8 status tests;
@@ -127,10 +128,10 @@ After (website pipeline, report header shortened):
 -- Virtual machine (IronBrew 1 style), main function lifted back to source from its own decoded data (14
 --   instructions of 14, 8 handlers, 5 constants) … No nested function is referenced. Local names are not in
 --   the bytecode and are inferred.
--- Recovered from the file’s own data: the ironbrew1 VM program: its instructions (14 instructions, 5
---   constants) and constant pool …; global and API names, strings and numbers the program uses …
--- Reconstructed by QuickSilver (same behaviour, not the original wording): statements, expression nesting
---   and control flow …; 4 registers whose unrelated values were split into separate variables …
+-- Recovered, exact from the file: the ironbrew1 VM program (instructions and constants); its globals,
+--   strings and numbers; 1 decoded value.
+-- Reconstructed by QuickSilver (same behaviour, not the original wording): statements and control flow; 1
+--   control-flow simplification; 4 registers split into variables; 1 statement form.
 local n_1 = 0
 local n2_1 = 1
 local n3_1 = 11
@@ -186,8 +187,8 @@ After:
 -- Cosmetic cleanup, no program logic changed (junkie.cleanup): removed 4 item(s) of branding or no-op
 --   boilerplate (branding-comment, console-banner, deterrent-marker). Kept 6 item(s) that mention it but
 --   are executable or the author's own text.
--- Recovered from the file’s own data: Junkie’s loader stub, reversed statically: every identifier, string
---   and check as shipped, 14 stages labelled, 7 constants simplified; the rest of the file’s code, as shipped …
+-- Recovered, exact from the file: Junkie’s loader stub, reversed (14 stages labelled, every identifier as
+--   shipped); the rest of the file’s code, as shipped.
 -- ==[ creator code ]===========================================================
 --[[
   Example Hub - configuration by the hub's author

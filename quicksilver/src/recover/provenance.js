@@ -48,9 +48,9 @@ export function recoveryStatus({ steps = [], vm = null, report = null, detection
   if (vm && vm.lifted) {
     const st = vm.stats || {};
     const counts = [st.functions ? plural(st.functions, 'function') : null, st.instructions ? plural(st.instructions, 'instruction') : null, st.constants ? plural(st.constants, 'constant') : null].filter(Boolean).join(', ');
-    recovered.push({ what: `the ${vm.kind} VM program: its instructions${counts ? ` (${counts})` : ''} and constant pool, read from the file's own data`, from: ids(vmSteps), exact: true });
-    recovered.push({ what: 'global and API names, strings and numbers the program uses (they are the VM’s own constants)', from: ids(vmSteps), exact: true });
-    reconstructed.push({ what: 'statements, expression nesting and control flow (if/while/for), rebuilt from the instructions; they behave like the VM program but are not its original wording', from: ids(vmSteps) });
+    recovered.push({ what: `the ${vm.kind} VM program: its instructions${counts ? ` (${counts})` : ''} and constant pool, read from the file's own data`, short: `the ${vm.kind} VM program (instructions and constants)`, from: ids(vmSteps), exact: true });
+    recovered.push({ what: 'global and API names, strings and numbers the program uses (they are the VM’s own constants)', short: 'its globals, strings and numbers', from: ids(vmSteps), exact: true });
+    reconstructed.push({ what: 'statements, expression nesting and control flow (if/while/for), rebuilt from the instructions; they behave like the VM program but are not its original wording', short: 'statements and control flow', from: ids(vmSteps) });
     if (vm.kind === 'ironbrew1') {
       const ib = vmSteps.find((s) => s.id === 'ironbrew1.vm');
       const d = (ib && ib.detail) || {};
@@ -63,8 +63,8 @@ export function recoveryStatus({ steps = [], vm = null, report = null, detection
     // Luraph v15: the file's decoders ran in the sandbox up to the interpreter; each reached instruction was read through its handler
     const lv = vmSteps.find((s) => s.id === 'luraph.vm');
     const d = (lv && lv.detail) || {};
-    recovered.push({ what: `the Luraph v15 VM program: ${d.reached != null && d.codeLength ? `${d.reached} of ${d.codeLength} instructions reached and` : 'its instructions'} read through the handler each opcode selects${d.constants ? `, ${plural(d.constants, 'constant')} decoded by the file’s own decoder` : ''}`, from: ['luraph.vm'], exact: true });
-    reconstructed.push({ what: 'statements, expression nesting and control flow, rebuilt from the instructions; they follow the handlers but are not the original wording', from: ['luraph.vm'] });
+    recovered.push({ what: `the Luraph v15 VM program: ${d.reached != null && d.codeLength ? `${d.reached} of ${d.codeLength} instructions reached and` : 'its instructions'} read through the handler each opcode selects${d.constants ? `, ${plural(d.constants, 'constant')} decoded by the file’s own decoder` : ''}`, short: `the Luraph v15 VM program${d.reached != null && d.codeLength ? ` (${d.reached} of ${d.codeLength} instructions)` : ''}`, from: ['luraph.vm'], exact: true });
+    reconstructed.push({ what: 'statements, expression nesting and control flow, rebuilt from the instructions; they follow the handlers but are not the original wording', short: 'statements and control flow', from: ['luraph.vm'] });
     if (d.stops) unresolved.push({ what: `${plural(d.stops, 'place')} where the next instruction or a decryption key is computed from program data`, missing: 'the jump target or key exists only while the program runs (runtime-keyed); reading it would mean running the VM interpreter, which QuickSilver does not do', effect: 'marked LURAPH_UNRECOVERED in the output; the code that would follow is not lifted', where: 'marked in place' });
     if (d.closuresUnrecovered) unresolved.push({ what: plural(d.closuresUnrecovered, 'nested function'), missing: 'its body could not be lifted through the file’s own closure maker', effect: 'the site raises an explicit LURAPH_UNRECOVERED error instead of running made-up code', where: 'marked in place' });
     if (d.codeLength && d.reached != null && d.reached < d.codeLength) unresolved.push({ what: `${d.codeLength - d.reached} of ${d.codeLength} instructions`, missing: 'not reached by static discovery (behind a runtime-keyed stop, or dead code)', effect: 'not in the output', where: null });
@@ -74,37 +74,37 @@ export function recoveryStatus({ steps = [], vm = null, report = null, detection
 
   // ---- decoded data and code layers ---------------------------------------------------------------------------------------------------------
   const layers = changedBy(steps, LAYER_STEP).filter((s) => !(vm && vm.lifted && VM_STEP.test(s.id)));
-  if (layers.length) recovered.push({ what: `${plural(total(layers) || layers.length, 'inner code layer')} decoded from the file (the code inside is the file’s own)`, from: ids(layers), exact: true });
+  if (layers.length) recovered.push({ what: `${plural(total(layers) || layers.length, 'inner code layer')} decoded from the file (the code inside is the file’s own)`, short: plural(total(layers) || layers.length, 'decoded code layer'), from: ids(layers), exact: true });
   const decoded = changedBy(steps, DECODE_STEP);
-  if (decoded.length) recovered.push({ what: `${plural(total(decoded), 'string or number value')} computed back from the file’s own data (decryption calls, string tables, constant arithmetic)`, from: ids(decoded), exact: true });
+  if (decoded.length) recovered.push({ what: `${plural(total(decoded), 'string or number value')} computed back from the file’s own data (decryption calls, string tables, constant arithmetic)`, short: plural(total(decoded), 'decoded value'), from: ids(decoded), exact: true });
   const keywords = changedBy(steps, KEYWORD_STEP);
-  if (keywords.length) recovered.push({ what: `${plural(total(keywords), 'place')} where the generator renamed a Lua keyword, restored`, from: ids(keywords), exact: true });
+  if (keywords.length) recovered.push({ what: `${plural(total(keywords), 'place')} where the generator renamed a Lua keyword, restored`, short: plural(total(keywords), 'restored keyword'), from: ids(keywords), exact: true });
 
   // ---- what QuickSilver chose -----------------------------------------------------------------------------------------------------------------
   const flow = changedBy(steps, FLOW_STEP);
   if (flow.length) {
     // without a VM the statements left after the obfuscation is removed are the program's own; the structure around them was simplified
-    if (!(vm && vm.lifted)) recovered.push({ what: 'the program’s own statements, once the obfuscation around them was removed', from: ids(flow), exact: false });
-    reconstructed.push({ what: `control flow simplified (${plural(total(flow), 'change')}: dead branches, flattened dispatch, temporaries)`, from: ids(flow) });
+    if (!(vm && vm.lifted)) recovered.push({ what: 'the program’s own statements, once the obfuscation around them was removed', short: 'the program’s own statements', from: ids(flow), exact: false });
+    reconstructed.push({ what: `control flow simplified (${plural(total(flow), 'change')}: dead branches, flattened dispatch, temporaries)`, short: plural(total(flow), 'control-flow simplification'), from: ids(flow) });
   }
   const webs = changedBy(steps, WEBS_STEP);
-  if (webs.length) reconstructed.push({ what: `${plural(total(webs), 'register')} whose unrelated values were split into separate variables (a VM reuses registers; the variables are QuickSilver’s)`, from: ids(webs) });
+  if (webs.length) reconstructed.push({ what: `${plural(total(webs), 'register')} whose unrelated values were split into separate variables (a VM reuses registers; the variables are QuickSilver’s)`, short: `${plural(total(webs), 'register')} split into variables`, from: ids(webs) });
   const forms = changedBy(steps, FORM_STEP);
-  if (forms.length) reconstructed.push({ what: `statement forms chosen for readability (${plural(total(forms), 'change')}: for loops, method calls, function declarations, boolean idioms)`, from: ids(forms) });
+  if (forms.length) reconstructed.push({ what: `statement forms chosen for readability (${plural(total(forms), 'change')}: for loops, method calls, function declarations, boolean idioms)`, short: plural(total(forms), 'statement form'), from: ids(forms) });
   const renamed = changedBy(steps, RENAME_STEP);
-  if (renamed.length) reconstructed.push({ what: `${plural(total(renamed), 'local name')} chosen from how each variable is used (the original names are not in the file)`, from: ids(renamed) });
-  if (anyWork) reconstructed.push({ what: 'layout (indentation, line breaks); comments in the output are QuickSilver’s own', from: [] });
+  if (renamed.length) reconstructed.push({ what: `${plural(total(renamed), 'local name')} chosen from how each variable is used (the original names are not in the file)`, short: plural(total(renamed), 'inferred local name'), from: ids(renamed) });
+  if (anyWork) reconstructed.push({ what: 'layout (indentation, line breaks); comments in the output are QuickSilver’s own', short: null, from: [] });
 
   // ---- obfuscator-added checks taken out ---------------------------------------------------------------------------------------------------
   const prot = changedBy(steps, PROTECTION_STEP);
-  if (prot.length) protectionRemoved.push({ what: `${plural(total(prot), 'obfuscator-inserted check')} removed (anti-tamper, environment or integrity guards the obfuscator added, not the author)`, from: ids(prot) });
+  if (prot.length) protectionRemoved.push({ what: `${plural(total(prot), 'obfuscator-inserted check')} removed (anti-tamper, environment or integrity guards the obfuscator added, not the author)`, short: plural(total(prot), 'obfuscator-inserted check'), from: ids(prot) });
 
   // ---- Junkie --------------------------------------------------------------------------------------------------------------------------------
   const jl = applied.find((s) => s.id === 'junkie.protected-loader');
   if (jl && jl.detail) {
     const d = jl.detail;
-    if (d.reversed) recovered.push({ what: `Junkie’s loader stub, reversed statically: every identifier, string and check as shipped${d.stages ? `, ${plural(d.stages.length || d.stages, 'stage')} labelled` : ''}${d.folded ? `, ${plural(d.folded, 'constant')} simplified` : ''}`, from: ['junkie.protected-loader'], exact: true });
-    else recovered.push({ what: 'Junkie’s loader stub, kept exactly as shipped', from: ['junkie.protected-loader'], exact: true });
+    if (d.reversed) recovered.push({ what: `Junkie’s loader stub, reversed statically: every identifier, string and check as shipped${d.stages ? `, ${plural(d.stages.length || d.stages, 'stage')} labelled` : ''}${d.folded ? `, ${plural(d.folded, 'constant')} simplified` : ''}`, short: `Junkie’s loader stub, reversed${d.stages ? ` (${plural(d.stages.length || d.stages, 'stage')} labelled, every identifier as shipped)` : ''}`, from: ['junkie.protected-loader'], exact: true });
+    else recovered.push({ what: 'Junkie’s loader stub, kept exactly as shipped', short: 'Junkie’s loader stub, as shipped', from: ['junkie.protected-loader'], exact: true });
     if (d.programInFile === false) unresolved.push({ what: 'the program the Junkie loader delivers', missing: 'the service returns it only at run time, to a valid key, over the network; it is not in the file and no authorised route serves it', effect: 'the output holds the creator’s visible code and the loader, not the protected program', where: 'the loader’s delivery request' });
   }
   for (const s of applied.filter((x) => x.detail && x.detail.cosmetic)) {
@@ -115,7 +115,7 @@ export function recoveryStatus({ steps = [], vm = null, report = null, detection
   // a file whose code needed no decoding, unflattening or lifting (a loader stub plus the creator's plain code, a lightly wrapped script): the
   // code outside what the steps above changed is the file's own
   if (anyWork && !(vm && vm.lifted) && !flow.length && !decoded.length && !layers.length) {
-    recovered.push({ what: 'the rest of the file\u2019s code, as shipped (only layout and the changes listed here)', from: [], exact: true });
+    recovered.push({ what: 'the rest of the file\u2019s code, as shipped (only layout and the changes listed here)', short: 'the rest of the file’s code, as shipped', from: [], exact: true });
   }
 
   // ---- what the report already lists as left over (structure reader, confidence rules) ----------------------------------------------------------
@@ -149,8 +149,9 @@ export function recoveryStatus({ steps = [], vm = null, report = null, detection
 export function statusLines(status, wrap) {
   if (!status) return [];
   const out = [];
-  const say = (label, list) => { if (list.length) out.push(...wrap(`${label}: ${list.map((x) => x.what).join('; ')}.`, '-- ', '--   ')); };
-  say('Recovered from the file\u2019s own data', status.recovered);
+  // the header names each item briefly (an item with no short form, such as layout, is already said in the Result line)
+  const say = (label, list) => { const items = list.map((x) => (x.short === undefined ? x.what : x.short)).filter(Boolean); if (items.length) out.push(...wrap(`${label}: ${items.join('; ')}.`, '-- ', '--   ')); };
+  say('Recovered, exact from the file', status.recovered);
   say('Reconstructed by QuickSilver (same behaviour, not the original wording)', status.reconstructed);
   say('Removed, added by the obfuscator', status.protectionRemoved);
   return out;
