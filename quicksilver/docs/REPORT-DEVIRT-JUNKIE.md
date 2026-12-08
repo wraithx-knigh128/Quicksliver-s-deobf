@@ -328,8 +328,8 @@ The cleanup rules (`src/recover/junkie-cleanup.js`):
 | `tests/ib1-devirt.test.mjs` | 12 pass |
 | `tests/provenance.test.mjs` | 8 pass. Covers the four categories in the status, the code header and the Markdown, and Luraph runtime-keyed items in the header. |
 | `tests/junkie-cleanup.test.mjs`, `junkie-regions`, `xxxiv-junkie-mechanism` | pass: the loader verbatim, 14 stages labelled, retained items listed |
-| **Full unit suite with the reference Lua runtimes** (`QS_LUA_PYTHON=.runtime/venv/bin/python npm test`) | 1,540 tests, **1,464 pass, 0 fail, 76 skipped** |
-| **Browser e2e** (`npm run test:e2e`, Chromium) | see the final numbers in the commit that adds this report |
+| **Full unit suite with the reference Lua runtimes** (`QS_LUA_PYTHON=.runtime/venv/bin/python npm test`) | 1,541 tests, **1,465 pass, 0 fail, 76 skipped** (§6.1) |
+| **Browser e2e** (`npm run test:e2e`, Chromium) | 92 tests, **83 pass, 0 fail, 9 skipped**: 6 need the Luraph engine (not distributed), 3 need local samples. Its first run after the header change caught 8 tests reading the old header and the curly quote shown as a control byte; both were fixed. |
 
 ### 6.1 The 76 skipped unit tests, by actual reason
 
