@@ -347,26 +347,37 @@ function rebuildIronBrew1(ast, state, options = {}) {
   if (!lifted.ok) return { skipped: `the lifted code does not parse: ${lifted.error.message}` };
   const fn = lifted.ast.body.find((s) => s.type === 'LocalFunction');
   if (!fn) return { skipped: 'the lifted prototype has no function body' };
-  const children = v.stats.childProtos || [];
-  const header = [
-    `IronBrew-1 register VM lifted (main prototype): ${v.stats.lifted} of ${v.stats.instructions} instructions, ${v.stats.handlers} handlers, ${v.stats.constants} constants${v.stats.structured ? ', control flow structured' : ', control flow NOT structured (labels and gotos)'}.`,
-    'Local names are not in the bytecode: the ones below are chosen from how each register is used. Globals, strings and numbers are the program’s own.',
-    ...(children.length ? [`${children.length} nested function(s) (child prototypes ${children.join(', ')}) are not here: IronBrew 1 decrypts them only when their CLOSURE instruction runs.`] : []),
-    ...(v.stats.unresolved ? [`${v.stats.unresolved} instruction(s) could not be read and are marked in place.`] : []),
-  ].map((t) => ({ kind: 'line', text: ` ${t}` }));
+  const st = v.stats;
+  const lazy = st.childProtos || [];
+  const kids = v.children || { lifted: 0, unresolved: [] };
+  // one line in the code; the full account (layout, decode, validation, every unresolved site and why) is in the step's detail, the results
+  // page and the Markdown export
+  const header = [`Register VM lifted (${st.prototypes > 1 ? `${1 + kids.lifted} of ${st.prototypes} functions` : 'main function'}, ${st.totalLifted} of ${st.totalInstructions} instructions)${kids.unresolved.length || lazy.length ? '; nested functions not in the file are marked __ib1_resolve_child(...)' : ''}. Local names are QuickSilver’s.`]
+    .map((t) => ({ kind: 'line', text: ` ${t}` }));
   const body = fn.func.body;
   if (body.length) body[0].comments = [...header, ...(body[0].comments || [])];
   ast.body = body;
-  state.stats = { ...v.stats };
+  state.stats = { ...st, instructions: st.totalInstructions, lifted: st.totalLifted, unresolved: st.totalUnresolved };
+  const reasons = [...new Set(kids.unresolved.map((x) => x.reason))];
   return {
-    changed: v.stats.lifted || 1,
-    ...v.stats,
-    mainPrototypeOnly: true,
-    childPrototypes: children,
+    changed: st.totalLifted || 1,
+    ...st,
+    instructions: st.totalInstructions,
+    lifted: st.totalLifted,
+    unresolved: st.totalUnresolved,
+    mainPrototypeOnly: kids.lifted === 0,
+    childPrototypes: lazy,
+    nestedLifted: kids.lifted,
+    nestedUnresolved: kids.unresolved.length,
+    nestedReasons: reasons,
+    layout: v.layout,
+    decode: v.decode,
+    validation: st.validation,
     roles: v.roles,
     unflattened,
     blockers: r.blockers,
-    note: `Main prototype lifted from the VM; ${children.length ? `${children.length} nested function(s) are decrypted only at run time and are not recovered` : 'no nested functions were referenced'}.${unflattened ? ` The dispatcher was found after unflattening ${unflattened} computed-state machine(s).` : ''}`,
+    rejected: (r.rejected || []).map((x) => x.reason),
+    note: `${kids.lifted ? `Main function and ${kids.lifted} nested function(s) lifted from the prototype records in the file` : 'Main function lifted'} (${v.layout}).${lazy.length ? ` ${lazy.length} nested function(s) are decrypted only at run time and are not recovered.` : ''}${kids.unresolved.length ? ` ${kids.unresolved.length} nested function site(s) not lifted: ${reasons.join('; ')}.` : ''}${unflattened ? ` The dispatcher was found after unflattening ${unflattened} computed-state machine(s).` : ''}`,
   };
 }
 
@@ -506,7 +517,7 @@ export function recover(source, userOptions = {}) {
     if (c.changed || c.kept.length) run.record('junkie.cleanup', 'Remove Junkie branding and non-functional boilerplate (cosmetic: no program logic changed)', { status: c.changed ? 'applied' : 'no-op', changed: c.changed, ms: now() - t1, detail: c });
   }
   // Junkie: the protected-loader stub the service appends after the creator's UI Source is vendor delivery code, not the user's program. It is held
-  // out of the generic passes (they would rename it as if it were the user's obfuscated program), reversed on its own terms (constants folded, names
+  // out of the generic passes (they would rename it as if it were the user's obfuscated program), reversed on its own terms (kept exactly as supplied, names
   // as shipped, each stage labelled; src/recover/junkie.js) and put back before printing. The program it delivers is not in the file.
   let junkieHeld = null;
   if (looksLikeJunkieLoader(source)) {
@@ -515,8 +526,8 @@ export function recover(source, userOptions = {}) {
       junkieHeld = h.held;
       const t1 = now();
       let rv = null;
-      try { rv = reverseProtectedLoader(h.held.node); } catch (e) { rv = { error: String(e && e.message || e), folded: 0, noOps: [], stages: [] }; }
-      run.record('junkie.protected-loader', 'Reverse Junkie\u2019s protected loader statically (the program it delivers is not in this file)', { status: 'applied', changed: rv.folded + rv.stages.length, ms: now() - t1, detail: { programInFile: false, family: 'junkie', heldStatements: h.info.statements, reversed: !rv.error, stages: rv.stages, folded: rv.folded, noOps: rv.noOps, ...(rv.error ? { error: rv.error } : {}), why: 'This is a Junkie loader: the creator\u2019s UI configuration is in the file, and the protected loader that follows it authenticates at run time and delivers the creator\u2019s program from the service. That program is not in this file, so none of it is reconstructed here.', note: 'The protected loader is plain Lua. It was reversed statically: constants simplified, every identifier kept as shipped, and each stage labelled from its structure (key read, failure handler, request probe, delivery request, denial handling, link follow, load and run). Its authentication logic is unchanged. Nothing was run and the delivery route was not called.' } });
+      try { rv = reverseProtectedLoader(h.held.node, source); } catch (e) { rv = { error: String(e && e.message || e), folded: 0, noOps: [], stages: [] }; }
+      run.record('junkie.protected-loader', 'Reverse Junkie\u2019s protected loader statically (the program it delivers is not in this file)', { status: 'applied', changed: rv.folded + rv.stages.length, ms: now() - t1, detail: { programInFile: false, family: 'junkie', heldStatements: h.info.statements, reversed: !rv.error, stages: rv.stages, folded: rv.folded, noOps: rv.noOps, verbatim: !!rv.verbatim, ...(rv.error ? { error: rv.error } : {}), why: 'This is a Junkie loader: the creator\u2019s UI configuration is in the file, and the protected loader that follows it authenticates at run time and delivers the creator\u2019s program from the service. That program is not in this file, so none of it is reconstructed here.', note: 'The protected loader is plain Lua. It was reversed statically: every statement kept exactly as supplied (nothing folded, renamed or removed), and each stage labelled from its structure (key read, failure handler, request probe, delivery request, denial handling, link follow, load and run). Its authentication logic is unchanged. Nothing was run and the delivery route was not called.' } });
     } else {
       run.record('junkie.protected-loader', 'Reverse Junkie\u2019s protected loader statically (not possible here)', { status: 'skipped', changed: 0, ms: 0, detail: h.skipped });
     }
@@ -972,6 +983,7 @@ export function recover(source, userOptions = {}) {
     vm,
     report,
     status: report.status,   // recovered / reconstructed / unresolved / cosmetic (src/recover/provenance.js)
+    verbatim: run.ast.body.filter((x) => x && x.type === 'Verbatim').map((x) => x.text),   // text kept exactly as supplied (the Junkie loader)
     ok: validation.ok,
     output: options.annotate ? annotate(output, report) : output,
     steps,
@@ -991,11 +1003,40 @@ export function recover(source, userOptions = {}) {
  */
 const printOptions = (o) => ({ ...(o.format || {}), strings: o.stringStyle || 'normalize', numbers: o.stringStyle || 'normalize' });
 
-export function validateOutput(output, ast, options = {}) {
+export function validateOutput(output, ast, options = {}, verbatimTexts = null) {
+  // text-only check of an output that holds text kept exactly as supplied: that text is compared as the statements it is
+  if (!ast && verbatimTexts && verbatimTexts.length) {
+    let normal = output;
+    try { for (const t of verbatimTexts) if (normal.includes(t)) normal = normal.replace(t, () => print(parse(t), printOptions(options)).replace(/\n$/, '')); } catch { normal = output; }   // a chunk prints with a final newline; the kept text has none
+    if (normal !== output) {
+      const re2 = tryParse(output);
+      if (!re2.ok) return { ok: false, syntax: false, roundTrip: false, message: `The recovered code does not parse: ${re2.error.message}` };
+      let again2;
+      try { again2 = print(parse(normal), printOptions(options)); } catch { again2 = null; }
+      const same2 = again2 === normal;
+      return { ok: same2, syntax: true, roundTrip: same2, message: same2 ? 'Recovered code parses and prints back identically (text kept exactly as supplied compared statement by statement).' : 'Recovered code parses, but printing it again gives different text.' };
+    }
+  }
   const re = tryParse(output);
   if (!re.ok) return { ok: false, syntax: false, roundTrip: false, message: `The recovered code does not parse: ${re.error.message}` };
   let again;
   try { again = print(re.ast, printOptions(options)); } catch { again = null; }
-  const same = again === output;
-  return { ok: same, syntax: true, roundTrip: same, message: same ? 'Recovered code parses and prints back identically.' : 'Recovered code parses, but printing it again gives different text.' };
+  // text kept exactly as supplied (a Verbatim statement: the Junkie loader) is not in the printer's own layout, so the round trip is checked
+  // against the output with that text read as statements
+  const verbatim = ast && Array.isArray(ast.body) && ast.body.some((x) => x && x.type === 'Verbatim');
+  let expected = output;
+  if (verbatim) {
+    try {
+      const body = [];
+      for (const x of ast.body) {
+        if (x.type !== 'Verbatim') { body.push(x); continue; }
+        const inner = parse(x.text).body;
+        if (inner.length && x.comments) inner[0] = { ...inner[0], comments: [...x.comments, ...(inner[0].comments || [])], blankBefore: x.blankBefore };
+        body.push(...inner);
+      }
+      expected = print({ ...ast, body }, printOptions(options));
+    } catch { expected = null; }
+  }
+  const same = again === expected;
+  return { ok: same, syntax: true, roundTrip: same, message: same ? `Recovered code parses and prints back identically${verbatim ? ' (text kept exactly as supplied compared statement by statement)' : ''}.` : 'Recovered code parses, but printing it again gives different text.' };
 }

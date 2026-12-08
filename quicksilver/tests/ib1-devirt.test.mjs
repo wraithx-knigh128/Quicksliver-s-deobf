@@ -122,11 +122,12 @@ test('a nested function (CLOSURE) is marked as a child prototype that is not in 
 
 test('an unsupported dispatcher shape is refused with the reason, not guessed', () => {
   const vm = buildIb1Vm(SUM_PROGRAM.program, SUM_PROGRAM.constants, { seed: 3 });
-  // advance the counter before the handler instead of after it
-  const moved = vm.source.replace(/(local OP = C1\[PC\]\n)/, '$1      PC = PC + 1\n').replace(/\n {6}PC = PC \+ 1\n {4}end/, '\n    end');
-  const r = liftIronBrew1(parse(moved));
-  assert.equal(r.vms.length, 0);
-  assert.match(r.blockers[0], /advances the program counter before the handler/);
+  // a call between the fetch and the dispatch: each step would do more than run its handler (advancing the counter before the handler, refused
+  // here before, is now read; tests/regvm-layouts.test.mjs covers it)
+  const moved = vm.source.replace(/(local OP = C1\[PC\]\n)/, '$1      audit(OP)\n');
+  let msg = '';
+  try { const r = liftIronBrew1(parse(moved)); assert.equal(r.vms.length, 0); msg = r.blockers.join(' | '); } catch (e) { msg = e.message; }
+  assert.match(msg, /runs a call before dispatch \(audit\(OP\)\)/);
 });
 
 // ---- the production pipeline ---------------------------------------------------------------------------------------------------------------

@@ -20,7 +20,7 @@
 import { walk } from '../core/walk.js';
 import { analyze } from '../core/scope.js';
 import { print } from '../core/printer.js';
-import { foldPass } from '../passes/fold.js';
+import { parse } from '../core/parser.js';
 import { describeProtectedLoader, protectedLoaderSentence, isProtectedLoaderStmt, hasProtectedLoaderText } from '../loader/junkie.js';
 
 /** Cheap test on the source text: does it carry Junkie's tamper-warning template at all? */
@@ -89,9 +89,76 @@ export function holdOutProtectedLoader(ast) {
 export function restoreProtectedLoader(ast, held) {
   if (!held || !held.node) return false;
   const at = Math.max(0, ast.body.length - held.fromEnd);
-  ast.body.splice(at, 0, held.node);
+  // the loader goes back as the text it was supplied in (its stage labels added as comment lines) when that text is known and proven to be
+  // the same statements; otherwise as its statements, printed
+  const v = held.node.verbatim;
+  const stmt = v ? { type: 'Verbatim', text: v, line: held.node.line, comments: held.node.comments } : held.node;
+  ast.body.splice(at, 0, stmt);
   labelRegions(ast, at, held.node);
+  if (v) stmt.comments = held.node.comments;
   return true;
+}
+
+/**
+ * The loader's own source text, exactly as supplied, with the stage labels inserted as comment lines in front of the statements they describe.
+ * Statements and comments the cleanup step removed (a proven no-op deterrent marker, branding) are cut out of the text, whole lines only.
+ * Earlier labels of ours are dropped first (the site pipeline re-enters recovery on its own output). The result is parsed back and compared,
+ * statement by statement, with the loader as it stands; null when the text is not available or does not match.
+ */
+export function verbatimLoaderText(node, source) {
+  if (!source || !node || node.type !== 'Do' || node.pos == null || node.endPos == null) return null;
+  const text = source.slice(node.pos, node.endPos);
+  let orig;
+  try { orig = parse(text); } catch { return null; }
+  const od = orig.body[0];
+  if (!od || od.type !== 'Do' || orig.body.length !== 1) return null;
+  // what the cleanup took out: statements no longer in the loader (by position), and comments it no longer carries (by line and text)
+  const keepPos = new Set(node.body.map((s) => s.pos - node.pos));
+  const cut = [];
+  for (const s of od.body) if (!keepPos.has(s.pos)) cut.push([s.pos, s.endPos]);
+  const commentsOf = (stmts) => { const out = new Set(); walk(stmts, (n) => { for (const c of [...(n.comments || []), ...(n.trailing ? [n.trailing] : [])]) out.add(`${c.text}`); return undefined; }); for (const c of stmts.endComments || []) out.add(`${c.text}`); return out; };
+  const kept = commentsOf(node.body);
+  const lineStart = (p) => text.lastIndexOf('\n', p - 1) + 1;
+  const lineEnd = (p) => { const e = text.indexOf('\n', p); return e < 0 ? text.length : e; };
+  // statement ranges widened to whole lines when nothing else is on them
+  const ranges = [];
+  for (const [a, b] of cut) {
+    const ls = lineStart(a); const le = lineEnd(b);
+    if (text.slice(ls, a).trim() === '' && text.slice(b, le).trim() === '') ranges.push([ls, Math.min(text.length, le + 1)]);
+    else ranges.push([a, b]);
+  }
+  // comment lines that are not kept (removed branding) and our own earlier stage labels
+  let p = 0;
+  while (p < text.length) {
+    const e = lineEnd(p);
+    const line = text.slice(p, e);
+    const m = /^\s*--(.*)$/.exec(line);
+    if (m && !/^\s*--\[/.test(line) && (m[1].startsWith(` ${STAGE_TAG}`) || !kept.has(m[1]))) ranges.push([p, Math.min(text.length, e + 1)]);
+    p = e + 1;
+  }
+  // stage labels go in front of their statements, at the statement's own indentation
+  const inserts = [];
+  for (const s of node.body) {
+    const labels = (s.comments || []).filter((c) => isStageComment(c));
+    if (!labels.length) continue;
+    const rel = s.pos - node.pos;
+    const ls = lineStart(rel);
+    const indent = /^[ \t]*/.exec(text.slice(ls))[0];
+    inserts.push([ls, labels.map((c) => `${indent}--${c.text}\n`).join('')]);
+  }
+  const edits = [...ranges.map(([a, b]) => ({ a, b, put: '' })), ...inserts.map(([a, put]) => ({ a, b: a, put }))].sort((x, y) => y.a - x.a || y.b - x.b);
+  let out = text;
+  let lastA = Infinity;
+  for (const e of edits) {
+    if (e.b > lastA) return null;   // overlapping edits: give up rather than guess
+    out = out.slice(0, e.a) + e.put + out.slice(e.b);
+    lastA = e.a;
+  }
+  // proof: the text is the same statements as the loader now holds
+  let back;
+  try { back = parse(out); } catch { return null; }
+  const same = print({ type: 'Chunk', body: back.body }, { comments: false, blankLines: 'none' }) === print({ type: 'Chunk', body: [node] }, { comments: false, blankLines: 'none' });
+  return same ? out : null;
 }
 
 // ASCII only (the output may be handled as a byte string), wrapped to the printer's width
@@ -114,7 +181,7 @@ export function regionComments(node) {
     ],
     loader: [
       comment('==[ Junkie protected loader: service code, not the creator\'s program ]==========================='),
-      ...wrap(`Appended by Junkie. It ${protectedLoaderSentence(d)}. That program is held server-side behind the key, so it is not in this file: payload unavailable. Reversed statically below: constants simplified, every identifier as shipped, each stage labelled [Junkie loader]. Its key check, request and kick logic are all still there; nothing was run and the delivery route was not called.`).map(comment),
+      ...wrap(`Appended by Junkie. It ${protectedLoaderSentence(d)}. That program is held server-side behind the key, so it is not in this file: payload unavailable. Kept exactly as supplied below, each stage labelled [Junkie loader]. Its key check, request and kick logic are all still there; nothing was run and the delivery route was not called.`).map(comment),
     ],
   };
 }
@@ -134,11 +201,12 @@ function labelRegions(ast, at, node) {
 //
 // The stub is plain Lua (docs/research/junkie-antitamper.md): no VM, no encoded payload. Reversing it therefore means making it readable and saying
 // what each part does, read from its own structure:
-//   1. constant expressions are folded (foldPass) — identifiers are never renamed, so every name is the one Junkie shipped;
+//   1. every statement is kept exactly as shipped: nothing is folded, renamed, reordered or removed (the deterrent marker, a proven no-op,
+//      is the cleanup step's to remove and report as cosmetic);
 //   2. each recognised stage gets a `[Junkie loader]` comment: key read, failure handler, request-function probe, guards, the timed request wrapper,
 //      the delivery request, denial handling, the link/redirect follow, and the final load-and-run of the delivered body.
-// Nothing is removed from its logic: the key read, the request, the denial handling and the kick all stay exactly as they behave. A statement that
-// folding turns into a no-op is listed in the result, never dropped silently. The program it fetches is not in the file and is not fetched.
+// Nothing is removed from its logic: the key read, the request, the denial handling and the kick all stay exactly as shipped. The program it
+// fetches is not in the file and is not fetched.
 
 const STAGE_TAG = '[Junkie loader]';
 const stageComments = (n, title, what) => {
@@ -208,25 +276,15 @@ function stagesOf(body, d) {
 const DELIVERY_URL_IN = (js) => /\/api\/v1\/luascripts\/delivery\//.test(js) && /"Url"/.test(js);
 
 /**
- * Reverse the protected loader in place: fold its constants (names untouched) and label its stages.
+ * Reverse the protected loader in place: label its stages; every statement stays exactly as shipped.
  * @param {object} node the stub's Do statement
  * @returns {{folded:number, noOps:object[], stages:object[]}}
  */
-export function reverseProtectedLoader(node) {
-  const out = { folded: 0, noOps: [], stages: [] };
+export function reverseProtectedLoader(node, source = null) {
+  const out = { folded: 0, noOps: [], stages: [], exact: true, verbatim: false };
   if (!node || node.type !== 'Do' || !Array.isArray(node.body)) return out;
-  // statements folding may turn into nothing: remembered with their text, so their removal is reported
-  const callStmts = [];
-  walk(node, (n) => { if (n.type === 'CallStmt') callStmts.push({ n, text: print({ type: 'Chunk', body: [n] }, { comments: false }).trim(), line: n.line || null }); return undefined; });
-  const endComments = node.body.endComments;
-  const chunk = { type: 'Chunk', body: node.body };
-  const r = foldPass(chunk);
-  node.body = chunk.body;
-  if (endComments && !node.body.endComments) node.body.endComments = endComments;
-  out.folded = (r && r.changed) || 0;
-  const still = new Set();
-  walk(node, (n) => { if (n.type === 'CallStmt') still.add(n); return undefined; });
-  for (const c of callStmts) if (!still.has(c.n)) out.noOps.push({ line: c.line, text: c.text.length > 160 ? `${c.text.slice(0, 157)}...` : c.text, why: 'a call on constants whose result nothing uses: folding showed it has no effect' });
+  // the key-checking loader is kept exactly as supplied: no folding, no renaming, no statement removed or rewritten. Only comments are added.
+  // (The deterrent marker the cleanup step may remove before this is a proven no-op and is reported there, as cosmetic.)
   // stage labels: earlier labels (the site pipeline re-enters recovery) are dropped first, so each stage is labelled once
   for (const s of node.body) if (s.comments) s.comments = s.comments.filter((c) => !isStageComment(c));
   const d = describeProtectedLoader(node);
@@ -237,5 +295,8 @@ export function reverseProtectedLoader(node) {
     if (st.index > 0) s.blankBefore = true;   // a labelled statement is printed after a blank line (and reads back that way)
     out.stages.push({ n: k + 1, stage: st.title, line: st.line, what: st.what });
   });
+  // the supplied text itself, when the source is known: byte for byte, only the label comment lines added
+  const v = verbatimLoaderText(node, source);
+  if (v) { node.verbatim = v; out.verbatim = true; }
   return out;
 }

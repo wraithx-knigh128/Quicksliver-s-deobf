@@ -125,7 +125,8 @@ export function describeProtectedLoader(node) {
 export function protectedLoaderSentence(d) {
   const route = d.deliveryPath ? `${d.deliveryHost}${d.deliveryPath}${d.scriptId ? ` (script ${d.scriptId})` : ''}` : 'the service';
   const parts = [];
-  parts.push(`${d.keyFrom ? `reads ${d.keyFrom} and ` : ''}${d.method === 'POST' ? 'POSTs it' : d.method ? `sends it (${d.method})` : 'sends it'} to ${route}`);
+  const obj = d.keyFrom ? 'it' : 'the key';   // "it" needs the key read named first
+  parts.push(`${d.keyFrom ? `reads ${d.keyFrom} and ` : ''}${d.method === 'POST' ? `POSTs ${obj}` : d.method ? `sends ${obj} (${d.method})` : `sends ${obj}`} to ${route}`);
   if (d.kicks) parts.push('a refused key kicks the player with the service\u2019s message');
   if (d.followsLink) parts.push(`an accepted key answers with an https link it then GETs${d.followsRedirect ? ' (following a redirect)' : ''}`);
   if (d.runs) parts.push(`the body it finally receives is run with ${d.runs}`);

@@ -171,6 +171,9 @@ class Printer {
         return this.expr(s.call, level, base);
       case 'Do':
         return 'do' + this.body(s.body, level) + 'end';
+      case 'Verbatim':
+        // source text kept exactly as supplied (src/recover/junkie.js: the Junkie loader); later lines are indented to the block's level
+        return level ? s.text.split('\n').map((l, i) => (i && l ? this.pad(level) + l : l)).join('\n') : s.text;
       case 'While':
         return `while ${this.expr(s.cond, level, base + 6)} do${this.body(s.body, level)}end`;
       case 'Repeat':

@@ -15,7 +15,7 @@
 import { print } from '../core/printer.js';
 
 const CONTROL = new Set(['If', 'While', 'Repeat', 'NumFor', 'GenFor', 'Do']);
-const isReg = (n) => n && n.type === 'Index' && n.obj && n.obj.type === 'Name' && n.obj.name === 'reg' && n.key && n.key.type === 'Number';
+const isReg = (n, table = 'reg') => n && n.type === 'Index' && n.obj && n.obj.type === 'Name' && n.obj.name === table && n.key && n.key.type === 'Number';
 
 function hasCall(node) {
   let f = false;
@@ -84,12 +84,12 @@ function baseNameFromExpr(e) {
  * named only when its assignments agree on a kind; otherwise it stays a neutral vN. Names come from the recovered
  * values (class names, properties, boolean/number kinds) — never invented.
  */
-function nameRegisters(stmts) {
+function nameRegisters(stmts, table = 'reg', reserved = new Set()) {
   const assigns = new Map(); // regName -> [baseName|null,...]
   (function scan(n) {
     if (!n || typeof n !== 'object') return;
     if (Array.isArray(n)) { n.forEach(scan); return; }
-    if (n.type === 'Assign' && n.targets.length === 1 && isReg(n.targets[0])) {
+    if (n.type === 'Assign' && n.targets.length === 1 && isReg(n.targets[0], table)) {
       const name = 'r' + n.targets[0].key.value;
       const arr = assigns.get(name) || []; arr.push(baseNameFromExpr(n.values[0])); assigns.set(name, arr);
     }
@@ -99,7 +99,8 @@ function nameRegisters(stmts) {
   // choose a base per register: the majority non-null kind, else generic 'v'
   const order = [...assigns.keys()].sort((a, b) => Number(a.slice(1)) - Number(b.slice(1)));
   const rename = new Map(); const used = new Map();
-  const uniq = (base) => { const c = (used.get(base) || 0) + 1; used.set(base, c); return c === 1 ? base : base + c; };
+  // a nested function's names never hide the enclosing function's locals it reads (reserved)
+  const uniq = (base) => { for (;;) { const c = (used.get(base) || 0) + 1; used.set(base, c); const name = c === 1 ? base : base + c; if (!reserved.has(name)) return name; } };
   for (const reg of order) {
     const kinds = assigns.get(reg).filter(Boolean);
     const distinct = new Set(kinds);
@@ -112,13 +113,74 @@ function nameRegisters(stmts) {
 }
 
 /** reg[k] -> Name (evidence-based local) throughout, using the rename map; unmapped registers fall back to r_k. */
-function renameRegisters(node, rename) {
+function renameRegisters(node, rename, table = 'reg') {
   if (!node || typeof node !== 'object') return node;
-  if (Array.isArray(node)) return node.map((x) => renameRegisters(x, rename));
-  if (isReg(node)) { const r = 'r' + node.key.value; return { type: 'Name', name: rename.get(r) || r }; }
+  if (Array.isArray(node)) return node.map((x) => renameRegisters(x, rename, table));
+  if (isReg(node, table)) { const r = 'r' + node.key.value; return { type: 'Name', name: rename.get(r) || r }; }
   const out = {};
-  for (const k in node) out[k] = k === 'type' ? node[k] : renameRegisters(node[k], rename);
+  for (const k in node) out[k] = k === 'type' ? node[k] : renameRegisters(node[k], rename, table);
   return out;
+}
+
+/** Every register index of `table` that appears in a subtree (read or written). */
+function registersIn(node, table, out = new Set()) {
+  if (!node || typeof node !== 'object') return out;
+  if (Array.isArray(node)) { node.forEach((x) => registersIn(x, table, out)); return out; }
+  if (isReg(node, table)) out.add(node.key.value);
+  for (const k in node) if (k !== 'type') registersIn(node[k], table, out);
+  return out;
+}
+
+/**
+ * Name one function's registers: by kind where every assignment agrees, `a<k>` for an argument register no assignment names, `r<k>`
+ * otherwise; none of them hides a reserved name. Returns the renamed statements, the argument names and the other locals to declare.
+ */
+function nameScope(stmts, table, reserved, argRegs = []) {
+  const rename = nameRegisters(stmts, table, reserved);
+  const taken = new Set([...reserved, ...rename.values()]);
+  const fresh = (base) => { let name = base; let c = 1; while (taken.has(name)) name = `${base}_${++c}`; taken.add(name); return name; };
+  const regs = registersIn(stmts, table);
+  for (const k of argRegs) regs.add(k);
+  for (const k of [...regs].sort((a, b) => a - b)) if (!rename.has('r' + k)) rename.set('r' + k, fresh(argRegs.includes(k) ? `a${k}` : `r${k}`));
+  const out = renameRegisters(stmts, rename, table);
+  const args = [];
+  const maxArg = argRegs.length ? Math.max(...argRegs) : 0;
+  for (let k = 1; k <= maxArg; k++) args.push(rename.get('r' + k) || fresh(`a${k}`));
+  const locals = [...regs].sort((a, b) => a - b).filter((k) => k > maxArg).map((k) => rename.get('r' + k));
+  return { stmts: out, args, locals, names: new Set([...args, ...locals]) };
+}
+
+/**
+ * Nested functions lifted from the VM's own prototype records (src/recover/ironbrew1-extract.js) carry `__qsChild` = {table, argRegs,
+ * vararg}: their registers are named here, after the enclosing function's, so that a nested function reads the enclosing function's
+ * locals by name (Lua closes over them by reference, exactly as the VM shared its register table).
+ */
+function nameChildren(node, reserved) {
+  if (!node || typeof node !== 'object') return;
+  if (Array.isArray(node)) { node.forEach((x) => nameChildren(x, reserved)); return; }
+  if (node.type === 'Func' && node.__qsChild) {
+    const tag = node.__qsChild;
+    delete node.__qsChild;
+    const sc = nameScope(node.body, tag.table, reserved, tag.argRegs);
+    const decls = [];
+    if (tag.vararg) {
+      node.params = []; node.vararg = true;
+      if (sc.args.length) decls.push({ type: 'Local', ids: sc.args.map((name) => ({ type: 'Id', name })), values: [{ type: 'Vararg' }] });
+    } else {
+      node.params = sc.args.map((name) => ({ type: 'Id', name })); node.vararg = false;
+    }
+    if (sc.locals.length) decls.push({ type: 'Local', ids: sc.locals.map((name) => ({ type: 'Id', name })), values: [] });
+    node.body = [...decls, ...sc.stmts];
+    nameChildren(node.body, new Set([...reserved, ...sc.names]));
+    return;
+  }
+  for (const k in node) if (k !== 'type') nameChildren(node[k], reserved);
+}
+
+function hasChildren(node) {
+  let found = false;
+  (function w(n) { if (found || !n || typeof n !== 'object') return; if (Array.isArray(n)) { n.forEach(w); return; } if (n.type === 'Func' && n.__qsChild) { found = true; return; } for (const k in n) if (k !== 'type') w(n[k]); })(node);
+  return found;
 }
 
 /** Collect the local names actually present in the renamed tree, given the set of names the rename produced. */
@@ -142,9 +204,20 @@ function collectLocals(stmts, localNameSet) {
  */
 export function reconstructReadable(body, meta, stats, index = 0) {
   let stmts = foldMethods(body);
-  const rename = nameRegisters(stmts);
-  stmts = renameRegisters(stmts, rename);
-  const usedNames = collectLocals(stmts, new Set(rename.values()));
+  const argRegs = (meta && meta.argRegs) || [];
+  let usedNames;
+  let argNames = [];
+  if (argRegs.length || hasChildren(stmts)) {
+    const sc = nameScope(stmts, 'reg', new Set(), argRegs);
+    stmts = sc.stmts;
+    usedNames = sc.locals;
+    argNames = sc.args;
+    nameChildren(stmts, new Set(sc.names));
+  } else {
+    const rename = nameRegisters(stmts);
+    stmts = renameRegisters(stmts, rename);
+    usedNames = collectLocals(stmts, new Set(rename.values()));
+  }
 
   const params = [];
   for (let p = 1; p <= (meta.params || 0); p++) params.push('a' + p);
@@ -171,6 +244,7 @@ export function reconstructReadable(body, meta, stats, index = 0) {
     `local function proto_${index}(${params.join(', ')})`,
     childNote,
     legend,
+    argNames.length ? `  local ${argNames.join(', ')} = ...` : '',
     usedNames.length ? `  local ${usedNames.join(', ')}` : '',
     indented,
     'end',

@@ -55,8 +55,18 @@ export function recoveryStatus({ steps = [], vm = null, report = null, detection
       const ib = vmSteps.find((s) => s.id === 'ironbrew1.vm');
       const d = (ib && ib.detail) || {};
       const kids = d.childPrototypes || st.childProtos || [];
+      if (d.layout) recovered.push({ what: `the dispatch layout (${d.layout}) and each opcode’s handler, read from the interpreter’s code`, short: null, from: ['ironbrew1.vm'], exact: true });
+      if (d.nestedLifted) {
+        recovered.push({ what: `${plural(d.nestedLifted, 'nested function')}: instructions and constants read from the prototype records the file builds before the VM starts`, short: plural(d.nestedLifted, 'nested function'), from: ['ironbrew1.vm'], exact: true });
+        reconstructed.push({ what: 'how nested functions reach their enclosing function’s variables: the VM hands a nested function its parent’s registers by reference, written as Lua upvalues of the same locals; parameters are the registers a function reads before writing', short: 'upvalues and parameters of nested functions', from: ['ironbrew1.vm'] });
+      }
       if (kids.length) unresolved.push({ what: `${plural(kids.length, 'nested function')} (child prototype${kids.length === 1 ? '' : 's'} ${kids.join(', ')})`, missing: 'IronBrew 1 decrypts a nested function only when its CLOSURE instruction runs; the encrypted body is not reachable from the file without running the program', effect: 'each place that creates one is kept as an explicit __ib1_resolve_child(...) call; the function’s body is not in the output', where: 'marked in place' });
-      if (st.unresolved) unresolved.push({ what: plural(st.unresolved, 'instruction'), missing: 'no handler explained these opcodes', effect: 'marked in place; the code around them may be incomplete', where: 'marked in place' });
+      if (d.nestedUnresolved) unresolved.push({ what: `${plural(d.nestedUnresolved, 'place')} that build a nested function this reader did not lift`, missing: (d.nestedReasons || []).join('; ') || 'see the step detail', effect: 'kept as an explicit __ib1_resolve_child(...) call with the VM’s own arguments; no body is made up', where: 'marked in place' });
+      const unres = d.unresolved != null ? d.unresolved : st.unresolved;
+      if (unres) {
+        const why = Object.entries(d.unresolvedReasons || {}).map(([k, n]) => `${k} (${n})`).join('; ');
+        unresolved.push({ what: plural(unres, 'instruction'), missing: why || 'no handler explained these opcodes', effect: 'marked in place; the code around them may be incomplete', where: 'marked in place' });
+      }
       if (st.structured === false) unresolved.push({ what: 'structured control flow', missing: 'the jumps do not nest into if/while blocks', effect: 'the lifted function uses labels and goto', where: 'the lifted function' });
     }
   } else if (vmSteps.some((s) => s.id === 'luraph.vm')) {
@@ -103,7 +113,7 @@ export function recoveryStatus({ steps = [], vm = null, report = null, detection
   const jl = applied.find((s) => s.id === 'junkie.protected-loader');
   if (jl && jl.detail) {
     const d = jl.detail;
-    if (d.reversed) recovered.push({ what: `Junkie’s loader stub, reversed statically: every identifier, string and check as shipped${d.stages ? `, ${plural(d.stages.length || d.stages, 'stage')} labelled` : ''}${d.folded ? `, ${plural(d.folded, 'constant')} simplified` : ''}`, short: `Junkie’s loader stub, reversed${d.stages ? ` (${plural(d.stages.length || d.stages, 'stage')} labelled, every identifier as shipped)` : ''}`, from: ['junkie.protected-loader'], exact: true });
+    if (d.reversed) recovered.push({ what: `Junkie’s key-checking loader, kept exactly as supplied: every statement, identifier, string and check as shipped${d.stages ? `, ${plural(d.stages.length || d.stages, 'stage')} labelled with comments` : ''}`, short: `Junkie’s loader, exactly as supplied${d.stages ? ` (${plural(d.stages.length || d.stages, 'stage')} labelled)` : ''}`, from: ['junkie.protected-loader'], exact: true });
     else recovered.push({ what: 'Junkie’s loader stub, kept exactly as shipped', short: 'Junkie’s loader stub, as shipped', from: ['junkie.protected-loader'], exact: true });
     if (d.programInFile === false) unresolved.push({ what: 'the program the Junkie loader delivers', missing: 'the service returns it only at run time, to a valid key, over the network; it is not in the file and no authorised route serves it', effect: 'the output holds the creator’s visible code and the loader, not the protected program', where: 'the loader’s delivery request' });
   }

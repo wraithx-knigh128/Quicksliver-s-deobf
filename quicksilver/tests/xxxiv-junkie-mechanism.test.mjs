@@ -68,7 +68,7 @@ test('the protected loader is recognised by its template, only when the template
   assert.ok(found && found.node.type === 'Do');
 });
 
-test('held out of the generic passes, then reversed on its own terms: constants folded, every name as shipped, stages labelled', () => {
+test('held out of the generic passes, then kept exactly as supplied: nothing folded, every name as shipped, stages labelled', () => {
   const src = uiLoader('local folded = 10 * 10\nprint(folded)');
   const r = recover(src, { annotate: false });
   assert.equal(r.ok, true);
@@ -76,10 +76,12 @@ test('held out of the generic passes, then reversed on its own terms: constants 
   assert.equal(step.status, 'applied');
   assert.equal(step.detail.programInFile, false);
   assert.equal(step.detail.reversed, true);
-  // reversed: its constant expressions are folded ...
-  assert.doesNotMatch(r.output, /1 \+ 2/);
-  assert.match(r.output, /local a, b = 3, "xy"/);
-  // ... but nothing is renamed (the generic rename pass never sees it): every local keeps the name Junkie shipped
+  assert.equal(step.detail.verbatim, true);
+  assert.equal(step.detail.folded, 0);
+  // the key-checking loader is kept exactly as supplied: its constant expressions are NOT folded ...
+  assert.ok(r.output.includes(stub), 'the stub text appears unchanged in the output');
+  assert.match(r.output, /local a, b = 1 \+ 2, "x" \.\. "y"/);
+  // ... and nothing is renamed (the generic rename pass never sees it): every local keeps the name Junkie shipped
   const before = findProtectedLoader(parse(src));
   const after = findProtectedLoader(parse(r.output));
   const names = (n) => { const out = []; walk(n, (x) => { if (x.type === 'Id') out.push(x.name); return undefined; }); return out; };
@@ -89,7 +91,7 @@ test('held out of the generic passes, then reversed on its own terms: constants 
   // labelled as the service's code, not the creator's program, once (the site pipeline re-enters recovery)
   assert.equal((r.output.match(/==\[ Junkie protected loader: service code, not the creator's program \]/g) || []).length, 1);
   assert.equal((r.output.match(/==\[ creator code \]/g) || []).length, 1);
-  // the creator's own code is still processed as usual
+  // the creator's own code is still processed as usual (folding is cosmetic there, and reported as such)
   assert.match(r.output, /print\(100\)|local folded = 100/);
 });
 

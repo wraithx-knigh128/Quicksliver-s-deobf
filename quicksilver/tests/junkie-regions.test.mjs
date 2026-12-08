@@ -16,7 +16,6 @@ import { recoverSource } from '../src/api.js';
 import { parse } from '../src/core/parser.js';
 import { print } from '../src/core/printer.js';
 import { findProtectedLoader } from '../src/recover/junkie.js';
-import { foldPass } from '../src/passes/fold.js';
 
 const ID = 'ab'.repeat(32);
 const STUB = `do
@@ -84,16 +83,14 @@ test('junkie regions: the delivered output is labelled once per region and the l
     assert.doesNotMatch(out, /MOSTLY RECOVERED|^-- Result: RECOVERED/m, `nexus=${nexus}: the creator's code being readable is not reported as the program recovered`);
     // eslint-disable-next-line no-control-regex
     assert.doesNotMatch(out.slice(out.indexOf('==[ creator')), /[^\x00-\x7f]/, 'labels are ASCII');
-    // reversed, not rewritten: the loader's statements are the shipped ones, except the no-op tamper-warning marker, which the cleanup step
-    // removed and reported; every stage is labelled; the key read, the delivery request, the denial kick and the final loadstring all stay
-    const code = (s) => print({ type: 'Chunk', body: [findProtectedLoader(parse(s)).node] }, { comments: false, blankLines: 'none' });
-    // the expectation is the shipped stub, marker line deleted, with constant folding applied (folding also drops redundant parentheses)
-    const shippedWithoutMarker = parse(SCRIPT.replace(/^\s*\("JNKIE Loader[^\n]*\n/m, ''));
-    const stub = findProtectedLoader(shippedWithoutMarker).node;
-    const folded = { type: 'Chunk', body: stub.body };
-    foldPass(folded);
-    stub.body = folded.body;
-    assert.equal(code(out), print({ type: 'Chunk', body: [stub] }, { comments: false, blankLines: 'none' }), `nexus=${nexus}: the loader's statements are the shipped ones minus the no-op marker, folded`);
+    // kept exactly as supplied: the loader in the output is the shipped text, byte for byte, except the no-op tamper-warning marker line (which
+    // the cleanup step removed and reported as cosmetic) and the stage-label comment lines added in front of the statements they describe
+    const loaderOut = out.slice(out.indexOf('\ndo\n') + 1).split('\n').filter((l) => !/^\s*-- \[Junkie loader\]/.test(l)).join('\n').replace(/\s+$/, '');
+    const loaderIn = SCRIPT.slice(SCRIPT.indexOf('\ndo\n') + 1).split('\n').filter((l) => !/^\s*\("JNKIE Loader/.test(l)).join('\n').replace(/\s+$/, '');
+    assert.equal(loaderOut, loaderIn, `nexus=${nexus}: the loader is the supplied text, minus the no-op marker line`);
+    const rv = r.steps.find((s) => s.id === 'junkie.protected-loader');
+    assert.equal(rv.detail.verbatim, true);
+    assert.ok(rv.detail.stages.length >= 8, 'every stage this shortened stub has is labelled (the full loader has 14: tests/junkie-cleanup.test.mjs)');
     for (const kept of ['getgenv().SCRIPT_KEY', 'Method = "POST"', ':Kick(h)', 'loadstring(x.Body)', 'LDR-DENIED']) assert.ok(out.includes(kept), `nexus=${nexus}: ${kept} is still there`);
     assert.match(out, /-- \[Junkie loader\] 1\. key read:/);
     assert.match(out, /-- \[Junkie loader\] \d+\. delivery request: POST the key/);

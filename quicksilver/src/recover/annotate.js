@@ -84,7 +84,8 @@ function describeVm(vm) {
   if (vm.lifted && vm.kind === 'ironbrew1') {
     const st = vm.stats || {};
     const kids = (st.childProtos || []).length;
-    lines.push(...wrap(`Virtual machine (IronBrew 1 style), main function lifted back to source from its own decoded data (${plural(st.lifted || 0, 'instruction')} of ${st.instructions || 0}, ${plural(st.handlers || 0, 'handler')}, ${plural(st.constants || 0, 'constant')}): the dispatcher and the roles of its names were read from the code, and the deserialiser ran in the sandbox until just before the first instruction. ${kids ? `${plural(kids, 'nested function')} ${kids === 1 ? 'is' : 'are'} decrypted only when ${kids === 1 ? 'its' : 'their'} CLOSURE runs and ${kids === 1 ? 'is' : 'are'} not recovered.` : 'No nested function is referenced.'} Local names are not in the bytecode and are inferred.`, '-- ', '--   '));
+    const nested = st.nestedLifted || 0;
+    lines.push(...wrap(`Virtual machine (IronBrew 1 style), ${nested ? `main function and ${plural(nested, 'nested function')}` : 'main function'} lifted back to source from its own decoded data (${plural(st.lifted || 0, 'instruction')} of ${st.instructions || 0}, ${plural(st.handlers || 0, 'handler')}, ${plural(st.constants || 0, 'constant')}): the dispatcher and the roles of its names were read from the code, and the file's own decoder was replayed in the sandbox for every instruction without running any handler. ${kids ? `${plural(kids, 'nested function')} ${kids === 1 ? 'is' : 'are'} decrypted only when ${kids === 1 ? 'its' : 'their'} CLOSURE runs and ${kids === 1 ? 'is' : 'are'} not recovered.` : nested ? '' : 'No nested function is referenced.'} Local names are not in the bytecode and are inferred.`, '-- ', '--   '));
     return lines;
   }
   if (vm.lifted && vm.kind === 'zartha') {

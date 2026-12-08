@@ -260,7 +260,7 @@ export function nexusRecover(source, userOptions = {}) {
   let code = working;
   let validation = null;
   stage('verify', 'Verify', (s) => {
-    validation = validateOutput(code, null);
+    validation = validateOutput(code, null, {}, inner.verbatim || null);
     if (validation.ok) ledger.verified('output.parses', 'The result parses, and printing it again gives the same text.', 'parse and print round trip');
     else ledger.inconsistent('output.parses', validation.message);
 

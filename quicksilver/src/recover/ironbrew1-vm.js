@@ -52,15 +52,19 @@ const COLS = ['yf', 'yb', 'yc', 'xz', 'yg', 'yd', 'ya', 'xy'];
  * concrete operand value; a bare `yx` (the pc, read as a value) becomes the pc number; the pc *assignment* `yx = ...`
  * is left intact so the transform can lift it as a jump.
  */
-function renderLeaf(text, i, cols) {
+function renderLeaf(text, i, cols, pcShift = 0) {
   let s = text;
-  for (const c of COLS) {
+  // the operand columns: IronBrew 1's own eight, or the virtual columns src/recover/regvm-layout.js gives any other layout
+  const names = [...new Set([...COLS, ...Object.keys(cols)])];
+  for (const c of names) {
     const arr = cols[c];
+    if (!arr && !COLS.includes(c)) continue;
     const re = new RegExp('\\b' + c + '\\[yx\\]', 'g');
     s = s.replace(re, () => formatNum(arr ? arr[i] : 0));
   }
-  // A bare `yx` used as a value (not an assignment target) -> the pc literal. Assignments `yx =` are preserved.
-  s = s.replace(/\byx\b(?!\s*=[^=])/g, String(i));
+  // A bare `yx` used as a value (not an assignment target) -> the pc literal. Assignments `yx =` are preserved. A loop that advances the
+  // counter before the handler runs it with the counter already at i + 1 (pcShift).
+  s = s.replace(/\byx\b(?!\s*=[^=])/g, String(i + pcShift));
   return s;
 }
 
@@ -68,7 +72,30 @@ function formatNum(v) {
   if (v === true) return 'true';
   if (v === false) return 'false';
   if (v === null || v === undefined) return 'nil';
-  return String(v);
+  if (typeof v === 'number') {
+    if (Number.isNaN(v)) return '(0/0)';
+    if (v === Infinity) return '(1/0)';
+    if (v === -Infinity) return '(-1/0)';
+    return String(v);
+  }
+  if (typeof v === 'string') return luaString(v);
+  // a table or a function as an operand cannot be written as a literal: this makes the instruction fail to parse, so it is reported as
+  // unresolved instead of being lifted with a wrong value
+  return '@operand-not-a-literal';
+}
+
+function luaString(v) {
+  let out = '"';
+  for (const ch of v) {
+    const c = ch.codePointAt(0);
+    if (ch === '"' || ch === '\\') out += '\\' + ch;
+    else if (ch === '\n') out += '\\n';
+    else if (c < 32 || c === 127) out += '\\' + String(c).padStart(3, '0');
+    else if (c > 255) out += [...new TextEncoder().encode(ch)].map((b) => '\\' + String(b).padStart(3, '0')).join('');
+    else if (c > 126) out += '\\' + String(c).padStart(3, '0');
+    else out += ch;
+  }
+  return out + '"';
 }
 
 /**
@@ -203,28 +230,34 @@ function transformBody(stmts, i, nextPc, opts = {}) {
  * @param {number} [proto.index]  prototype index (for labelling)
  * @returns {{ source:string, stats:object }}
  */
-export function liftPrototype({ cols, leafFor, meta, index = 0, constants = null, readable = false, jumpBias = 0 }) {
+export function liftPrototype({ cols, leafFor, meta, index = 0, constants = null, readable = false, jumpBias = 0, pcShift = 0, closures = null }) {
   const yf = cols.yf;
   const n = yf.length; // instruction count + 1 (1-indexed)
   const insts = new Array(n);
-  const stats = { instructions: n - 1, lifted: 0, closureSites: 0, dynamicJumps: 0, unresolved: 0, childProtos: new Set() };
+  const stats = { instructions: n - 1, lifted: 0, closureSites: 0, nestedLifted: 0, dynamicJumps: 0, unresolved: 0, childProtos: new Set(), unresolvedReasons: {} };
   const parseErrors = [];
   const kget = constants ? (idx) => (constants.$h ? constants.$h[String(idx)] : constants[idx]) : null;
+  const why = (reason) => { stats.unresolvedReasons[reason] = (stats.unresolvedReasons[reason] || 0) + 1; };
 
   for (let i = 1; i < n; i++) {
     const op = yf[i];
     const leaf = leafFor(op);
-    if (!leaf) { stats.unresolved++; insts[i] = { body: [commentStmt(`opcode ${op}: handler not resolved`)], term: null }; continue; }
+    if (!leaf) { stats.unresolved++; why('no handler for the opcode'); insts[i] = { body: [commentStmt(`opcode ${op}: handler not resolved`)], term: null }; continue; }
+    if (leaf.problem) { stats.unresolved++; why(leaf.problem); insts[i] = { body: [commentStmt(`opcode ${op}: not lifted, ${leaf.problem}`)], term: null }; continue; }
     let ast;
     try {
-      ast = parse(renderLeaf(leaf.text, i, cols));
+      ast = parse(renderLeaf(leaf.text, i, cols, pcShift));
     } catch (e) {
+      why(/@operand-not-a-literal/.test(String(e.message)) || /@operand-not-a-literal/.test(renderLeaf(leaf.text, i, cols, pcShift)) ? 'an operand is a table or a function, not a literal' : 'the handler text does not parse once its operands are filled in');
       stats.unresolved++;
       parseErrors.push(`pc ${i} op ${op}: ${e.message}`);
       insts[i] = { body: [commentStmt(`opcode ${op}: ${leaf.text.replace(/\s+/g, ' ').slice(0, 80)}`)], term: null };
       continue;
     }
     const { body, term } = transformBody(ast.body, i, i + 1, { kget, readable, jumpBias });
+    // a nested prototype the VM builds with its own wrapper (src/recover/ironbrew1-extract.js): the lifted child function when its data was
+    // in the file, otherwise the explicit unresolved marker with the call's own arguments
+    substituteClosures(body, i, closures, stats);
     // CLOSURE detection: a call to the child resolver
     annotateClosures(body, stats);
     if (term && term.kind === 'goto' && term.dynamic) stats.dynamicJumps++;
@@ -239,6 +272,14 @@ export function liftPrototype({ cols, leafFor, meta, index = 0, constants = null
     if (!t) continue;
     if (t.kind === 'goto' && t.to != null) targets.add(t.to);
     if (t.kind === 'branch') { targets.add(t.t); targets.add(t.f); }
+  }
+  // a jump outside the program (past one beyond its end) means the operands were not read as the handlers read them
+  stats.jumpsOutOfRange = 0;
+  for (let i = 1; i < n; i++) {
+    const t = insts[i].term;
+    if (!t) continue;
+    const ts = t.kind === 'goto' && t.to != null ? [t.to] : t.kind === 'branch' ? [t.t] : [];
+    for (const x of ts) if (!(Number.isInteger(x) && x >= 1 && x <= n)) stats.jumpsOutOfRange++;
   }
   // leaders: targets, and the instruction after any terminator
   const leaders = new Set([1]);
@@ -269,9 +310,41 @@ export function liftPrototype({ cols, leafFor, meta, index = 0, constants = null
     blocks.set(start, { stmts, term });
   }
 
+  // instructions no path from the entry reaches (dead code the compiler left, or a sign of a wrong decode when there are many)
+  {
+    const seen = new Set();
+    const stack = [1];
+    while (stack.length) {
+      const id = stack.pop();
+      if (seen.has(id) || !blocks.has(id)) continue;
+      seen.add(id);
+      const t = blocks.get(id).term;
+      for (const s of (t.kind === 'goto' ? [t.to] : t.kind === 'branch' ? [t.t, t.f] : [])) if (s != null) stack.push(s);
+    }
+    stats.unreachable = 0;
+    for (let li = 0; li < sortedLeaders.length; li++) {
+      if (seen.has(sortedLeaders[li])) continue;
+      const end = li + 1 < sortedLeaders.length ? sortedLeaders[li + 1] : n;
+      stats.unreachable += end - sortedLeaders[li];
+    }
+  }
+  // Registers a nested function reads or writes (its upvalues are this function's registers, by reference) must keep every store and
+  // must not be copied forward: the nested function can run at any call and see, or change, them.
+  const captured = new Set();
+  for (let i = 1; i < n; i++) if (insts[i]) walkFuncs(insts[i].body, (f) => regReads(f.body, captured));
+  // the register table itself passed somewhere (an unresolved nested function given `reg` as its upvalues): any register may be read or
+  // changed by code this lift cannot see, so every register is treated as captured
+  let escapes = false;
+  for (let i = 1; i < n && !escapes; i++) if (insts[i]) escapes = regTableEscapes(insts[i].body) || (insts[i].term && regTableEscapes(insts[i].term));
+  if (escapes) for (let i = 1; i < n; i++) if (insts[i]) { regReads(insts[i].body, captured); collectWrites(insts[i].body, captured); if (insts[i].term) regReads(insts[i].term, captured); }
+  stats.registerTableEscapes = escapes;
+  stats.capturedRegisters = [...captured].sort((a, b) => a - b);
+  // Liveness over the register CFG: the registers live at entry are the ones read before any write (the function's inputs).
+  const live = computeLiveness(blocks);
+  stats.liveAtEntry = [...(live.liveIn.get(1) || [])].sort((a, b) => a - b);
   // Readable mode: sound copy-propagation + dead-store elimination over the register CFG, so single-use temporaries
   // fold into their uses and dead scratch writes disappear, before the graph is structured.
-  if (readable) optimizeBlocks(blocks);
+  if (readable) optimizeBlocks(blocks, captured, live);
 
   // Structure the control-flow graph.
   let bodyStmts;
@@ -402,7 +475,7 @@ function termReads(term) {
   return r;
 }
 
-function optimizeBlocks(blocks) {
+function computeLiveness(blocks) {
   const ids = [...blocks.keys()];
   const succ = (b) => (b.term.kind === 'goto' ? [b.term.to] : b.term.kind === 'branch' ? [b.term.t, b.term.f] : []).filter((x) => x != null && blocks.has(x));
   // use/def per block (use = upward-exposed reads; terminator reads count as uses after the stmts)
@@ -441,13 +514,55 @@ function optimizeBlocks(blocks) {
       liveIn.set(id, inn); liveOut.set(id, out);
     }
   }
+  return { liveIn, liveOut };
+}
+
+function optimizeBlocks(blocks, captured = new Set(), live = computeLiveness(blocks)) {
   // per-block copy-prop + dead-store elimination
   for (const [id, b] of blocks) {
-    b.stmts = copyPropBlock(b.stmts, b.term, liveOut.get(id));
+    b.stmts = copyPropBlock(b.stmts, b.term, live.liveOut.get(id), captured);
   }
 }
 
-function copyPropBlock(stmts, term, liveOut) {
+/** Is the register table `reg` used as a value (not only indexed)? */
+function regTableEscapes(node) {
+  let found = false;
+  (function w(n, parentIsIndexObj) {
+    if (found || !n || typeof n !== 'object') return;
+    if (Array.isArray(n)) { n.forEach((x) => w(x, false)); return; }
+    if (n.type === 'Func') return;
+    if (n.type === 'Name' && n.name === 'reg' && !parentIsIndexObj) { found = true; return; }
+    if (n.type === 'Index') { w(n.obj, true); w(n.key, false); return; }
+    for (const k in n) if (k !== 'type') w(n[k], false);
+  })(node, false);
+  return found;
+}
+
+/** Call fn on every function expression in a subtree (not descending into it). */
+function walkFuncs(node, fn) {
+  if (!node || typeof node !== 'object') return;
+  if (Array.isArray(node)) { node.forEach((x) => walkFuncs(x, fn)); return; }
+  if (node.type === 'Func') { fn(node); return; }
+  for (const k in node) if (k !== 'type') walkFuncs(node[k], fn);
+}
+
+/** Replace the VM's own closure-building call (`__qs_wrap(...)`) with the nested function, or with the unresolved marker. */
+function substituteClosures(body, i, closures, stats) {
+  const visit = (node) => {
+    if (!node || typeof node !== 'object') return node;
+    if (Array.isArray(node)) { for (let k = 0; k < node.length; k++) node[k] = visit(node[k]); return node; }
+    if (node.type === 'Call' && node.fn && node.fn.type === 'Name' && node.fn.name === '__qs_wrap') {
+      const child = closures ? closures(i, node) : null;
+      if (child) { stats.nestedLifted++; return child; }
+      return { type: 'Call', fn: { type: 'Name', name: '__ib1_resolve_child' }, args: node.args.map(visit) };
+    }
+    for (const k in node) if (k !== 'type' && node[k] && typeof node[k] === 'object') node[k] = visit(node[k]);
+    return node;
+  };
+  visit(body);
+}
+
+function copyPropBlock(stmts, term, liveOut, captured = new Set()) {
   // count reads per reg within the block (incl terminator) and after each index
   const n = stmts.length;
   // readsAfter[i][r]: whether reg r is read at a statement index > i (or in terminator) before being redefined
@@ -470,6 +585,7 @@ function copyPropBlock(stmts, term, liveOut) {
 
   const isLit = (e) => e && (e.type === 'Number' || e.type === 'String' || e.type === 'True' || e.type === 'False' || e.type === 'Nil' || (e.type === 'Name' && e.__global));
   const clone = (e) => (e && typeof e === 'object' ? JSON.parse(JSON.stringify(e)) : e);
+  const readsCaptured = (e) => { if (!captured.size) return false; const rr = new Set(); regReads(e, rr); for (const r of rr) if (captured.has(r)) return true; return false; };
   const inlineOK = (reg) => {
     const a = avail.get(reg);
     if (!a) return null;
@@ -501,7 +617,8 @@ function copyPropBlock(stmts, term, liveOut) {
       const se = hasCall(rhs);
       if (se) for (const [r, a] of [...avail]) if (a.se) avail.delete(r);
       for (const [r, a] of [...avail]) { const rr = new Set(); regReads(a.expr, rr); if (rr.has(d)) avail.delete(r); }
-      avail.set(d, { expr: rhs, defIdx: i, se });
+      // a captured register is never copied forward, and a function expression is left where the VM built it
+      if (!captured.has(d) && rhs.type !== 'Func') avail.set(d, { expr: rhs, defIdx: i, se: se || readsCaptured(rhs) });
     } else {
       out[i] = subReads(st);
       if (hasCall(out[i])) for (const [r, a] of [...avail]) if (a.se) avail.delete(r);
@@ -517,7 +634,7 @@ function copyPropBlock(stmts, term, liveOut) {
     if (deleted.has(i)) continue;
     const st = out[i];
     const d = plainDef(st);
-    if (d == null || hasCall(st.values[0])) continue;
+    if (d == null || hasCall(st.values[0]) || captured.has(d)) continue;
     const { idxs, redef } = usesAfter(d, i);
     if (idxs.length === 0 && (redef || !liveOut.has(d))) deleted.add(i);
   }
@@ -585,7 +702,7 @@ function emitFunction(bodyStmts, meta, stats, index) {
   for (let p = 1; p <= (meta.params || 0); p++) params.push('a' + p);
   if (meta.vararg) params.push('...');
   const head = `local function ib1_proto_${index}(${params.join(', ')})`;
-  const regDecl = `  local reg = {}            -- ${meta.nregs} VM registers`;
+  const regDecl = meta.regsFromArgs ? '  local reg = {...}         -- VM registers, the arguments first' : `  local reg = {}            -- ${meta.nregs} VM registers`;
   const childNote = stats.childProtos.length
     ? `  -- CLOSURE sites build child prototypes [${stats.childProtos.join(', ')}] via __ib1_resolve_child; these are\n  -- decrypted lazily by the interpreter at run time and are NOT statically recoverable from the sample.`
     : '';

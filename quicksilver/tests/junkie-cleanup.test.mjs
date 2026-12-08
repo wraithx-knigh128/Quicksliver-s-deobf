@@ -159,16 +159,25 @@ test('reverseProtectedLoader: every stage of the stub is labelled from its struc
   const stub = ast.body[0];
   const ids = (n) => { const o = []; walk(n, (x) => { if (x.type === 'Id') o.push(x.name); return undefined; }); return o; };
   const namesBefore = ids(stub);
+  const shipped = print({ type: 'Chunk', body: [stub] }, { comments: false, blankLines: 'none' });
   const r = reverseProtectedLoader(stub);
   assert.deepEqual(ids(stub), namesBefore, 'identifiers exactly as shipped');
+  assert.equal(print({ type: 'Chunk', body: [stub] }, { comments: false, blankLines: 'none' }), shipped, 'every statement exactly as shipped: nothing folded, renamed or removed');
   assert.deepEqual(r.stages.map((s) => s.stage), ['key read', 'failure handler', 'request function probe', 'guard: no key', 'guard: no request function', 'timed request wrapper',
     'delivery request', 'denial check', 'denial handling', 'link follow', 'final check', 'compile the delivered body', 'compile check', 'run']);
   assert.match(r.stages.find((s) => s.stage === 'timed request wrapper').what, /15 seconds/);
-  // folding made the no-op marker disappear: that is reported, not silent
-  assert.equal(r.noOps.length, 1);
-  assert.match(r.noOps[0].text, /Loader - Unauthorized tampering/);
+  // nothing is folded away: the deterrent marker is still a statement of the stub here (removing it is the cleanup step's, reported as cosmetic)
+  assert.equal(r.noOps.length, 0);
+  assert.equal(r.folded, 0);
+  assert.match(print(ast), /Loader - Unauthorized tampering/);
   const out = print(ast);
   for (const k of ['getgenv().SCRIPT_KEY', 'Method = "POST"', ':Kick(h)', 'loadstring(b)', 'LDR%-DENIED', 'os.clock() - s > 15']) assert.ok(out.includes(k), k);
+  // with the source, the loader is the supplied text itself: byte for byte, only the label comment lines added
+  const src = corpus('antitamper/junkie-loader-synthetic.lua');
+  const ast2 = parse(src);
+  const r2 = reverseProtectedLoader(ast2.body[0], src);
+  assert.equal(r2.verbatim, true);
+  assert.equal(ast2.body[0].verbatim.split('\n').filter((l) => !/^\s*-- \[Junkie loader\]/.test(l)).join('\n'), src.slice(ast2.body[0].pos, ast2.body[0].endPos));
   // labels are added once, even when the reversal runs again on its own output (the site pipeline re-enters recovery)
   const again = parse(out);
   reverseProtectedLoader(again.body[0]);
@@ -186,7 +195,9 @@ test('pipeline: cleanup and reversal are separate, reported steps; the verdict s
   assert.deepEqual([...new Set(cleanup.detail.removed.map((x) => x.kind))].sort(), ['branding-comment', 'console-banner', 'deterrent-marker']);
   assert.equal(rev.detail.reversed, true);
   assert.equal(rev.detail.programInFile, false);
-  assert.ok(rev.detail.stages.length >= 12);
+  assert.equal(rev.detail.stages.length, 14, 'all 14 loader stages are found');
+  assert.equal(rev.detail.verbatim, true);
+  for (const st of rev.detail.stages) assert.ok(r.output.includes(`[Junkie loader] ${st.n}. ${st.stage}`), `stage ${st.n} (${st.stage}) is labelled in the output`);
   // the header says which work is cosmetic and which is reconstruction
   assert.match(r.output, /^-- Cosmetic cleanup, no program logic changed \(junkie\.cleanup\)/m);
   assert.doesNotMatch(r.output, /^-- Done:.*junkie\.cleanup/m);
