@@ -310,9 +310,13 @@
       "id": "q-per-build-field",
       "kind": "open-question",
       "title": "What the single per-build string in the stub is",
-      "claim": "Unknown, and deliberately not investigated: establishing it would mean decoding the protected loader.",
+      "claim": "Unknown, and deliberately not investigated: establishing it would mean decoding the protected loader. The engine now reports that such a field is present (by shape and size) rather than silently folding it, so 'the loader holds no encoded data' is never asserted; what the field decodes to stays unknown.",
       "status": "unknown",
-      "evidence": [ { "type": "observation", "ref": "src/compare/differential.js compareBuilds", "note": "one string of 129 characters differs between builds" } ],
+      "evidence": [
+        { "type": "observation", "ref": "src/compare/differential.js compareBuilds", "note": "one string of 129 characters differs between builds" },
+        { "type": "source", "ref": "src/loader/junkie.js protectedLoaderDataFields", "note": "single-file analyzer flags a long non-URL, non-message literal as an opaque data field and reports its size without decoding it" },
+        { "type": "test", "ref": "tests/junkie-regions.test.mjs", "note": "asserts a 129-char opaque literal is reported by size and its content is never echoed" }
+      ],
       "applicability": "None for reconstruction of the user's own program.",
       "reproducible": false
     },

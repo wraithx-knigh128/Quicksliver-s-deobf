@@ -121,6 +121,33 @@ export function describeProtectedLoader(node) {
   return out;
 }
 
+// The protected loader is otherwise a fixed program — across three unrelated builds its tree is identical (83 string literals, 17 numeric
+// literals, 152 names: docs/research/junkie-mechanism.md S2) — but it carries opaque string data: a literal that is not a URL, a path or a
+// human-readable message. The differential study found exactly one such literal (129 characters) varying between builds (compareBuilds in
+// src/compare/differential.js; knowledge-base open question q-per-build-field). From a single file we cannot know which literal is the per-build
+// one, only that a literal has that opaque shape; so these are reported by size and never decoded — their content is the service's delivery
+// protocol, which is deliberately out of scope to investigate. Reporting their presence is what keeps "the loader holds no encoded data" from
+// being asserted when it has not been established.
+const OPAQUE_MIN_CHARS = 40;
+/** Classify a stub string literal: 'message' (has whitespace), 'url' (a URL or path), 'short', 'repetitive' (few distinct bytes), or 'opaque'. */
+function classifyStubLiteral(v) {
+  if (typeof v !== 'string' || v.length < OPAQUE_MIN_CHARS) return 'short';
+  if (/\s/.test(v)) return 'message';
+  if (/^[a-z][a-z0-9+.-]*:\/\//i.test(v) || v.includes('/') || /\.[a-z]{2,5}$/i.test(v)) return 'url';
+  if (new Set(v).size < 8) return 'repetitive';
+  return 'opaque';
+}
+/**
+ * The stub's opaque data fields: long string literals (>= 40 chars) that are not URLs, paths or human-readable messages — the shape of the
+ * loader's per-build data field. Reported by size only and never decoded. @param {object} node the Do statement @returns {{chars:number}[]}
+ */
+export function protectedLoaderDataFields(node) {
+  const out = [];
+  if (!node) return out;
+  walk(node, (n) => { if (n.type === 'String' && classifyStubLiteral(n.value) === 'opaque') out.push({ chars: n.value.length }); return undefined; });
+  return out;
+}
+
 /** One sentence of what the protected loader does, from describeProtectedLoader (shared by the analysis and the output labels). */
 export function protectedLoaderSentence(d) {
   const route = d.deliveryPath ? `${d.deliveryHost}${d.deliveryPath}${d.scriptId ? ` (script ${d.scriptId})` : ''}` : 'the service';
@@ -151,7 +178,11 @@ function splitRegions(ast, source) {
   if (loaderAt >= 0) {
     const node = ast.body[loaderAt];
     const d = describeProtectedLoader(node);
-    regions.push({ role: 'service-loader', from: node.line || null, to: lastLine, statements: 1, delivery: d, what: `Junkie’s protected loader: service code appended after the creator’s code, not the creator’s program. It ${protectedLoaderSentence(d)}. The program it fetches is held by the service behind the key and is not in this file.` });
+    const dataFields = protectedLoaderDataFields(node);
+    const dataClause = dataFields.length
+      ? ` It also carries ${dataFields.length === 1 ? 'one opaque data field' : `${dataFields.length} opaque data fields`} (${dataFields.map((f) => f.chars).join(', ')} characters) — not a URL, path or message and not decoded here; a literal of this shape is the per-build data the service’s delivery protocol uses.`
+      : '';
+    regions.push({ role: 'service-loader', from: node.line || null, to: lastLine, statements: 1, delivery: d, dataFields, what: `Junkie’s protected loader: service code appended after the creator’s code, not the creator’s program. It ${protectedLoaderSentence(d)}.${dataClause} The program it fetches is held by the service behind the key and is not in this file.` });
   }
   return regions;
 }
@@ -361,6 +392,11 @@ export function analyzeJunkie(source) {
   // loader code vs program logic (OMEGA-NEXUS): which lines are the creator's and which are the service's delivery client
   let regions = null;
   try { regions = splitRegions(ast, source); } catch { regions = null; }
+  const loaderRegion = Array.isArray(regions) ? regions.find((r) => r.role === 'service-loader') : null;
+  if (loaderRegion && loaderRegion.dataFields && loaderRegion.dataFields.length) {
+    const sizes = loaderRegion.dataFields.map((f) => f.chars).join(', ');
+    notes.push(`The loader carries ${loaderRegion.dataFields.length === 1 ? 'an opaque data field' : 'opaque data fields'} (${sizes} characters) that is not a URL, path or message. It is reported by size and not decoded: its content is the service’s delivery protocol. Differential comparison of several builds (compareBuilds) is what identifies the single ~129-character literal that varies per build; from one file only the shape is known. So "the loader holds no encoded data" is not claimed here — there is encoded data; it was not decoded.`);
+  }
   const program = antiTamper
     ? { inFile: false, reason: 'The creator’s program is delivered at run time by Junkie’s protected loader from the service, after it sends the user’s key; the service withholds it from anyone without one. It is not in this file and is not fetched here (that would mean sending a key to the delivery endpoint).' }
     : targets.length

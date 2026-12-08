@@ -10,7 +10,7 @@
 
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { analyzeJunkie, describeProtectedLoader, protectedLoaderSentence } from '../src/loader/junkie.js';
+import { analyzeJunkie, describeProtectedLoader, protectedLoaderSentence, protectedLoaderDataFields } from '../src/loader/junkie.js';
 import { recover } from '../src/recover/pipeline.js';
 import { recoverSource } from '../src/api.js';
 import { parse } from '../src/core/parser.js';
@@ -43,6 +43,12 @@ UI.Links.Discord = "discord.gg/example"
 UI:LaunchJunkie({ Service = "example-svc", Identifier = "123", Provider = "ExampleHub" })`;
 const SCRIPT = `${CREATOR}\n\n${STUB}\n`;
 
+// A clearly synthetic, random-looking 129-character opaque literal (base64url alphabet) standing in for the stub's single per-build data field.
+// It is NOT the decoded value of any real build — it is pseudo-random filler generated here only to exercise detection; nothing is decoded.
+const OPAQUE = Array.from({ length: 129 }, (_, i) => 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_'[(i * 37 + 11) % 63]).join('');
+const STUB_WITH_DATA = STUB.replace('local m = "Could not load the script."', `local m = "Could not load the script."\n  local d = "${OPAQUE}"`);
+const SCRIPT_WITH_DATA = `${CREATOR}\n\n${STUB_WITH_DATA}\n`;
+
 test('junkie regions: the creator\'s lines and the service loader\'s lines are told apart', () => {
   const j = analyzeJunkie(SCRIPT);
   assert.ok(j && j.ok);
@@ -70,6 +76,26 @@ test('junkie regions: the delivery route is read from the request that names it,
   assert.match(s, /https link it then GETs \(following a redirect\)/);
   assert.match(s, /run with loadstring/);
   assert.doesNotMatch(s, new RegExp(ID), 'the full script id is not repeated');
+});
+
+test('junkie regions: an opaque per-build data field is reported by size, never decoded', () => {
+  // the shipped synthetic stub carries only URLs and messages, so no opaque data field is reported
+  assert.deepEqual(protectedLoaderDataFields(findProtectedLoader(parse(SCRIPT)).node), []);
+  const plain = analyzeJunkie(SCRIPT).regions.find((r) => r.role === 'service-loader');
+  assert.deepEqual(plain.dataFields, []);
+  assert.doesNotMatch(plain.what, /opaque data field/);
+
+  // a stub that additionally carries a 129-char opaque literal: reported by size only, its content never echoed, no decode attempted
+  const node = findProtectedLoader(parse(SCRIPT_WITH_DATA)).node;
+  assert.deepEqual(protectedLoaderDataFields(node), [{ chars: 129 }]);
+  const j = analyzeJunkie(SCRIPT_WITH_DATA);
+  const loader = j.regions.find((r) => r.role === 'service-loader');
+  assert.deepEqual(loader.dataFields, [{ chars: 129 }]);
+  assert.match(loader.what, /one opaque data field \(129 characters\)/);
+  assert.match(loader.what, /not decoded here/);
+  assert.ok(j.notes.some((n) => /encoded data; it was not decoded/.test(n)), 'the notes record that there is undecoded encoded data');
+  // the opaque bytes themselves never appear anywhere in the analysis (reported by size, not content)
+  assert.doesNotMatch(JSON.stringify(j), new RegExp(OPAQUE.slice(0, 48)), 'the opaque field content is never echoed');
 });
 
 test('junkie regions: the delivered output is labelled once per region and the loader is reversed, its logic intact', () => {
