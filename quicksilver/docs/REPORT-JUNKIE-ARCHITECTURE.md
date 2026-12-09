@@ -94,6 +94,34 @@ Extending the engine toward "reconstruct any register VM the delivered program m
 - **Self-advancing handler tables built at run time:** refused, not guessed — the handlers cannot be read statically, so self-advance cannot be confirmed (`tests/regvm-layouts.test.mjs`).
 - **Lua VM / decompiler methods relevant here:** register-machine lifting with basic-block structuring, copy-propagation and dead-store elimination (implemented); operand-role inference by data-flow rather than by name (implemented); prototype/upvalue recovery from prototype records (implemented); lazily-decrypted child prototypes remain out of reach because their bodies are produced by running the program (`__ib1_resolve_child` markers, never invented).
 
+## Ownership & authorization boundary
+
+The reconstruction objective and a security-assessment-of-the-service objective rest on **different** authorizations, and only one of them is in evidence. Keeping them apart is what lets the reconstruction proceed without overreaching.
+
+**Technical separation (establishable from the artifacts in this repo).**
+
+Owner-controlled — the script *creator* (the customer who published a build):
+- The **Original Code / UI Source** — the creator wrote it; it is their program (S2, confirmed composition).
+- The build's **delivery configuration** — the script id in the delivery URL, key/whitelist settings, per-build options chosen in the creator dashboard (server-side, private; S0/S6).
+- The creator's own **authenticated access** to retrieve their own program through normal, legitimate use of their account and key.
+
+Third-party — JunkieKey / jnkie.com:
+- The **delivery server and CDN** (`api.jnkie.com`, `cdn.jnkie.com`).
+- The **authentication / key-validation system** (`.../whitelist`, the delivery endpoint's auth).
+- The **obfuscation design** itself — the fixed protected-loader stub, the opaque per-build field, the run-time injection (`JD_*`).
+- **Server-side storage** of the protected program.
+
+**Authorization analysis (Q1–Q4).**
+- *Reconstructing the creator's own program* is authorized by the **creator's consent** (owner of the content). This covers objectives 3–6 (VM RE, bytecode reconstruction, validation) on owner-supplied material.
+- *Assessing JunkieKey's authentication/delivery security boundaries* (objective 2) would require authorization from the **owner of that infrastructure** (JunkieKey), or verifiable evidence that the creator is an **operator/administrator** of it with authority to consent to such assessment. **No such evidence is available here.** A creator's "yes, deobf my script" speaks to the *script*, not to administrative control over JunkieKey's infrastructure; using a delivery platform is not operating it. Absent that evidence, the security-boundary assessment stays **unauthorized** — a conclusion *from* the evidence, not a dismissal "because third-party infrastructure is involved." (Q1 creator as operator of JunkieKey: not evidenced. Q2/Q3 creator-controlled integration components: the content, delivery config and the creator's own key/session, per the separation above. Q4 infra-owner permission to assess security boundaries: not evidenced.)
+
+**Why reconstruction does not depend on resolving infrastructure ownership.** In every ownership branch the legitimate input is the *same* owner-controlled export, and none of the three requires assessing Junkie's security boundaries:
+1. the creator supplies the **Original Code / source** directly (they have it), **or**
+2. the creator **exports the delivered bytes from their own legitimate authenticated session** (their own key, normal use — an owner-controlled export, not an attack on auth), **or**
+3. the creator supplies an **authorized test fixture** — a representative program they own, built through their own Junkie configuration.
+
+Any of the three is equivalent input for `recoverSource`. So the **reconstruction** investigation is *not* blocked on the ownership question — it is blocked only on the owner producing one of those three artifacts (§4). The **security-assessment** objective remains out of scope until infrastructure-level authorization is evidenced. That is the evidence-backed resolution: one objective is unblocked by an owner export; the other is correctly, not artificially, gated.
+
 ## Remaining work
 
 1. The one authorized input (§4): the delivered Original Code in git-ignored `local/junkie/`, or an authorized-environment capture. Everything downstream is built and tested.
