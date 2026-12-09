@@ -291,18 +291,13 @@ function analyseLoop(ctx) {
   const before = prologue.filter((s) => isAdvanceOf(s, pc)).length;
   const after = epilogue.filter((s) => isAdvanceOf(s, pc)).length;
   if (defs.some((x) => x.name === pc && !isAdvanceOf(prologue[x.at], pc))) return { reject: `${where}: the counter ${pc} is set before dispatch by something other than \`${pc} = ${pc} + 1\`` };
-  // A self-advancing dispatcher: the loop body never advances the counter, because each handler moves it itself — `${pc} = ${pc} + 1` to fall
-  // through to the next instruction, `${pc} = <target>` to jump. This is the canonical `while true do local OP = C[PC] ... end` interpreter
-  // (Lua's own luaV_execute is one). It lifts exactly like the loop-advance form once the per-handler `${pc} = ${pc} + 1` is dropped
-  // (normaliseLeaves does that when selfAdvance is set): a plain handler then falls through to the next instruction and a jump is an absolute
-  // target (bias 0). Recognised only when some handler carries that advance, so a loop that genuinely never moves the counter is still refused.
-  let selfAdvance = false;
-  if (before + after === 0) {
-    // Recognised for the decision-tree layout (validated end to end). For a handler table the advance lives inside each handler function, a
-    // shape not yet exercised, so it stays refused rather than accepted untested.
-    if (disp.kind === 'tree') walk(disp.tree, (nd) => { if (isAdvanceOf(nd, pc)) { selfAdvance = true; return false; } return undefined; });
-    if (!selfAdvance) return { reject: `${where}: the loop never advances the counter ${pc} by one; handlers that move it themselves are not supported` };
-  }
+  // A self-advancing dispatcher moves the counter inside its handlers, not in the loop body, so `before + after === 0` is not decided here: the
+  // canonical `while true do local OP = C[PC] ... end` interpreter (Lua's own luaV_execute is one), where each handler does `${pc} = ${pc} + 1`
+  // to fall through to the next instruction or `${pc} = <target>` to jump. We only record that the loop itself carries no advance; surveyDispatchers
+  // confirms it once the handler leaves are read (the decision tree's leaves, or the handler-table functions) and some handler carries the
+  // advance — otherwise the loop genuinely never moves the counter and is refused. Such a dispatcher lifts with bias 0 (jumps absolute) once
+  // normaliseLeaves drops the per-handler advance, reducing it to the loop-advance form.
+  const noLoopAdvance = before + after === 0;
   if (before + after > 1) return { reject: `${where}: the loop advances the counter ${pc} ${before + after} times per step` };
   // the epilogue: the advance, and the exit test of a handler table; nothing else
   let exit = null;
@@ -321,7 +316,7 @@ function analyseLoop(ctx) {
     pc, op: disp.op, layout: fetch.layout,
     opCol: fetch.opCol || null, code: fetch.code || null, ins: fetch.ins || null, opKey: fetch.opKey ?? null,
     prologue, epilogue, defs, prologueNames, decode,
-    advanceBefore: before === 1, bias: after, selfAdvance,
+    advanceBefore: before === 1, bias: after, noLoopAdvance,
     dispatch: disp.kind,
     tree: disp.kind === 'tree' ? disp.tree : null,
     table: disp.kind === 'table' ? { name: disp.table, call: disp.call, args: disp.call.args || [], results: disp.results, exit } : null,
@@ -575,7 +570,16 @@ export function surveyDispatchers(chunk) {
     else {
       const st = staticHandlerTable(d);
       if (st) raw = st;
+      else if (d.noLoopAdvance) { rejected.push({ where: `loop ${ctx.ordinal + 1}`, reason: `loop ${ctx.ordinal + 1}: the loop never advances the counter ${d.pc} by one, and its handler table is built at run time, so a self-advancing form cannot be confirmed` }); continue; }
       else { d.runtimeTable = true; d.evidence = { ok: true, pending: true, score: 1, reasons: [] }; accepted.push(d); continue; }
+    }
+    // self-advancing dispatcher (analyseLoop found no advance in the loop body): confirm a handler moves the counter itself, else refuse. Holds
+    // for both layouts — the decision tree's leaves and the handler-table functions. Confirmed here, the per-handler advance is dropped by
+    // normaliseLeaves and the lift runs with bias 0.
+    if (d.noLoopAdvance) {
+      const advances = (body) => { let f = false; walk(body, (nd) => { if (isAdvanceOf(nd, d.pc)) { f = true; return false; } return undefined; }); return f; };
+      if (!raw.some((leaf) => advances(leaf.func ? leaf.func.body : leaf.body))) { rejected.push({ where: `loop ${ctx.ordinal + 1}`, reason: `loop ${ctx.ordinal + 1}: the loop never advances the counter ${d.pc} by one; handlers that move it themselves are not supported` }); continue; }
+      d.selfAdvance = true;
     }
     const norm = normaliseLeaves(d, raw);
     const ev = vmEvidence(d, norm.leaves);

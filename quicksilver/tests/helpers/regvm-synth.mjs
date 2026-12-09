@@ -104,6 +104,10 @@ export function buildRegVm(protos, opts = {}) {
   // ---- operand reads, as the interpreter writes them ----------------------------------------------------------------------------------
   const [c0, c1, c2, c3] = n.cols;
   const pre = o.advance === 'before';
+  // 'handler': the loop body never advances the counter; each handler moves it itself — `PC = PC + 1` to fall through, `PC = <target>` to jump
+  // (the counter is a shared upvalue the handlers write). The canonical `while true do local OP = C[PC] ... end` interpreter. Operands are read at
+  // the current counter (as with 'after'); a jump stores the absolute target (as with 'before'). Mutually exclusive with 'before'.
+  const self = o.advance === 'handler';
   const opnd = (f) => {
     if (o.layout === 'handlers' && o.handlerArgs) return `${f.toLowerCase()}_`;        // handler parameters a_, b_, c_
     if (pre) return `${f}_`;                                                             // prefetched into locals A_, B_, C_
@@ -111,7 +115,7 @@ export function buildRegVm(protos, opts = {}) {
     return `${colOf[f]}[${n.pc}]`;
   };
   const retVals = { RETURN: '', RETURN1: `${n.reg}[${opnd('A')}]` };
-  const handlerText = (name) => {
+  const baseHandlerText = (name) => {
     const t = ISA[name];
     if (t === '@closure') {
       if (o.protos === 'table') return `${n.reg}[${opnd('A')}] = ${n.wrap}(${n.ptab}[${opnd('B')}], ${n.reg})`;
@@ -125,6 +129,14 @@ export function buildRegVm(protos, opts = {}) {
     return t
       .replace(/\bR\b/g, n.reg).replace(/\bK\b/g, n.pool).replace(/\bE\b/g, n.env).replace(/\bU\b/g, n.upv).replace(/\bPC\b/g, n.pc)
       .replace(/\bA\b/g, opnd('A')).replace(/\bB\b/g, opnd('B')).replace(/\bC\b/g, opnd('C'));
+  };
+  const handlerText = (name) => {
+    const t2 = baseHandlerText(name);
+    if (!self) return t2;
+    if (name === 'RETURN' || name === 'RETURN1') return t2;                               // the VM's exit: no advance
+    if (name === 'JMP') return t2;                                                        // unconditional jump: absolute target
+    if (JUMPS.has(name)) return t2.replace(/ end$/, ` else ${n.pc} = ${n.pc} + 1 end`);   // conditional jump: advance when not taken
+    return `${t2} ${n.pc} = ${n.pc} + 1`;                                                 // ordinary handler advances the counter itself
   };
 
   // ---- dispatch --------------------------------------------------------------------------------------------------------------------------
@@ -159,8 +171,8 @@ export function buildRegVm(protos, opts = {}) {
   };
   const callArgs = o.handlerArgs ? (pre ? 'A_, B_, C_' : o.record ? ['A', 'B', 'C'].map((f) => `${n.ins}[${keyOf[f]}]`).join(', ') : ['A', 'B', 'C'].map((f) => `${colOf[f]}[${n.pc}]`).join(', ')) : '';
   const loopBody = o.layout === 'handlers'
-    ? `${fetch()}        local ${n.done}, ${n.ret} = ${n.handlers}[${n.op}](${callArgs})\n        if ${n.done} then return ${n.ret} end\n${pre ? '' : `        ${n.pc} = ${n.pc} + 1\n`}`
-    : `${fetch()}${tree(0, sorted.length - 1, '        ')}${pre ? '' : `        ${n.pc} = ${n.pc} + 1\n`}`;
+    ? `${fetch()}        local ${n.done}, ${n.ret} = ${n.handlers}[${n.op}](${callArgs})\n        if ${n.done} then return ${n.ret} end\n${pre || self ? '' : `        ${n.pc} = ${n.pc} + 1\n`}`
+    : `${fetch()}${tree(0, sorted.length - 1, '        ')}${pre || self ? '' : `        ${n.pc} = ${n.pc} + 1\n`}`;
 
   // ---- deserialiser ---------------------------------------------------------------------------------------------------------------------
   const decodeCode = (payload, target) => (o.record

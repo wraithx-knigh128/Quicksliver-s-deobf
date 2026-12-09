@@ -213,6 +213,61 @@ test('pipeline: a register VM with no banner is lifted with its nested functions
   assert.ok(!r.status.unresolved.some((x) => /nested function/.test(x.what)));
 });
 
+// ---- self-advancing dispatch (the counter is moved inside each handler, not by the loop body) ----------------------------------------------
+//
+// The canonical `while true do local OP = C[PC] ... end` interpreter (Lua's own luaV_execute is one): the loop never advances the counter; each
+// handler does `PC = PC + 1` to fall through or `PC = <target>` to jump. The reader recognises this for both layouts, drops the per-handler
+// advance, and lifts with bias 0 (absolute jumps) — the same pipeline as the loop-advance form.
+
+test('self-advancing dispatch: both layouts lift and run like their VM (2 layouts x 2 record x 2 fetch x 3 programs x 2 seeds)', () => {
+  let n = 0;
+  for (const layout of ['tree', 'handlers']) for (const record of [false, true]) for (const fetch of ['plain', 'affine']) {
+    for (const [name, P] of Object.entries(PROGRAMS)) {
+      const protos = name === 'CLOSURES' ? 'table' : 'single';
+      for (const seed of [4, 13]) {
+        const o = { layout, record, advance: 'handler', fetch, protos, seed };
+        const vm = buildRegVm(P, o);
+        assert.equal(run(vm.source), LABELS[name], `the VM itself works: ${JSON.stringify(o)}`);
+        const r = lift(vm.source);
+        assert.deepEqual(r.blockers, [], JSON.stringify(o));
+        const v = r.vms[0];
+        assert.equal(v.stats.totalUnresolved, 0, JSON.stringify(o));
+        assert.equal(v.stats.structured, true, JSON.stringify(o));
+        assert.equal(v.stats.jumpBias, 0, `self-advancing: jumps are absolute (${JSON.stringify(o)})`);
+        assert.equal(v.printed, '', 'nothing of the program ran while its bytecode was read');
+        assert.equal(run(`${v.source}\nproto_0()`), LABELS[name], `${name} ${JSON.stringify(o)}\n${v.source}`);
+        n++;
+      }
+    }
+  }
+  assert.equal(n, 2 * 2 * 2 * 3 * 2);
+});
+
+test('self-advancing handler table: recognised across build styles (assign, constructor) and operand passing (shared upvalues, arguments)', () => {
+  for (const handlerBuild of ['assign', 'constructor']) for (const handlerArgs of [false, true]) {
+    const o = { layout: 'handlers', advance: 'handler', handlerBuild, handlerArgs, seed: 11 };
+    const d = findDispatchers(parse(buildRegVm(SUM, o).source));
+    assert.equal(d.length, 1, JSON.stringify(o));
+    assert.equal(d[0].selfAdvance, true, `recognised as self-advancing: ${JSON.stringify(o)}`);
+    assert.equal(d[0].bias, 0, `jumps absolute: ${JSON.stringify(o)}`);
+    const r = lift(buildRegVm(SUM, o).source);
+    assert.deepEqual(r.blockers, [], JSON.stringify(o));
+    assert.equal(run(`${r.vms[0].source}\nproto_0()`), LABELS.SUM, JSON.stringify(o));
+  }
+});
+
+test('self-advancing refusals: a loop that never advances the counter, and a run-time handler table with no loop advance, are refused with the reason', () => {
+  // (1) strip every per-handler advance: now nothing moves the counter -> not a dispatcher this reader can lift
+  const stuck = buildRegVm(SUM, { layout: 'tree', advance: 'handler', seed: 5 }).source.replace(/ PC = PC \+ 1/g, '');
+  assert.ok(surveyDispatchers(parse(stuck)).rejected.some((x) => /never advances the counter PC by one; handlers that move it themselves are not supported/.test(x.reason)),
+    'a genuinely stuck loop is refused');
+  // (2) a run-time-built handler table with no loop advance cannot be read statically, so self-advance cannot be confirmed -> refused, not guessed
+  const rt = buildRegVm(SUM, { layout: 'handlers', advance: 'handler', handlerBuild: 'loop', seed: 5 });
+  assert.equal(run(rt.source), LABELS.SUM, 'the run-time-table VM itself works');
+  assert.ok(surveyDispatchers(parse(rt.source)).rejected.some((x) => /built at run time, so a self-advancing form cannot be confirmed/.test(x.reason)),
+    'a run-time handler table with no loop advance is refused with the reason');
+});
+
 // ---- the same comparison on real Lua 5.1 (reference oracle; skipped, never passed, when it is not configured) -------------------------------
 
 test('behaviour on PUC Lua 5.1: VM and lift agree for every layout and program', { skip: oracleAvailable ? false : 'QS_LUA_PYTHON is not set (reference Lua unavailable)' }, async () => {
