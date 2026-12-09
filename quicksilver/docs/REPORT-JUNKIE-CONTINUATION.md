@@ -105,3 +105,21 @@ All counts below are from commands run this round; none is estimated.
 1. **Unblock the VM phases legitimately or declare them not-applicable.** If the owner drops their real Original Code into `local/junkie/`, run it through the existing pipeline and, if it is VM-protected, through the devirtualizer — reporting Confirmed/Reconstructed/Unresolved as usual. If no such artifact is supplied, the VM phases stay **not-applicable to Junkie**, which is the honest status, not a failure.
 2. **Generalise the per-build field** once ≥2 more authorised real stubs exist: confirm via `compareBuilds` that exactly one literal varies, and widen `protectedLoaderDataFields` tests with those shapes.
 3. **Do not** add any route that touches the delivery endpoint, a key, or the challenge. The dependency is named; it is the owner's artifact, not a decode of the gate.
+
+---
+
+## Addendum (2026-12-09): self-advancing dispatch support
+
+This round addressed the deep-RE directive's priorities 3–6 (develop/validate the devirtualizer *where program data is available*) by closing a named reconstruction gap, and re-confirmed the Junkie-specific facts above (unchanged: the loader is a delivery client, no VM; the payload is server-side and unavailable).
+
+**What was already true (demonstrated, not claimed).** The register-VM devirtualizer already reconstructs *structured source*, not pseudocode: a jump-based VM loop lifts to an idiomatic `while` with sensible local names and runs output-for-output with its VM in the sandbox. That is priorities 3–6 met for the families where program data exists.
+
+**New capability.** Self-advancing dispatch loops — `while true do local OP = C[PC] … end`, where the loop body never advances the counter because each handler moves it itself (`PC = PC + 1` to fall through, `PC = <target>` to jump; the shape of Lua's own `luaV_execute`) — were refused outright (`regvm-layout.js`: *"the loop never advances the counter … handlers that move it themselves are not supported"*). They are now recognised and lifted:
+
+- detection accepts the shape when a handler carries the `PC = PC + 1` advance, with `bias = 0` (jumps absolute);
+- `normaliseLeaves` drops the per-handler advance, reducing it to the proven loop-advance model;
+- the lift is **byte-identical** to the same program built the loop-advance way, and runs output-for-output with its VM over 3 programs × 4 builds (`tests/ib1-devirt.test.mjs`).
+
+Because the new path fires only when the loop has no advance — previously a hard refusal — it cannot regress any already-accepted VM, and the full VM-family suite confirms 0 failures. A loop that *genuinely* never advances (no per-handler advance either) is still refused with the same reason.
+
+**Scope honesty.** This was validated on synthetic fixtures (the project's own, runnable in the sandbox), which is the repo's accepted standard where no authorised real sample of a given shape exists. It does not change the Junkie dependency: the one artifact blocking the Junkie VM phases is still the owner's real Original Code, which is delivered server-side and is not present.

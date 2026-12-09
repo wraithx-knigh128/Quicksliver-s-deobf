@@ -58,17 +58,33 @@ export function buildIb1Vm(program, constants, opts = {}) {
   // which operand column holds A, B and C
   const operandCols = shuffle(n.cols.slice(1), r);
   const colOf = { A: operandCols[0], B: operandCols[1], C: operandCols[2] };
-  // labels -> pc; a jump stores target - 1, because the loop advances the counter after the handler
+  // Where the counter is advanced. 'loop' (default): the loop does `PC = PC + 1` after the handler, and a jump stores target - 1.
+  // 'handler': the loop never advances; every non-jump, non-return handler advances PC itself, and a jump stores the absolute target.
+  // The second is the canonical `while true do local OP = C[PC] ... end` interpreter (Lua's own luaV_execute is one). Both compute the same
+  // program; they differ only in where the +1 lives, which is exactly what src/recover/regvm-layout.js normalises before lifting.
+  const selfAdvance = opts.advance === 'handler';
+  // labels -> pc
   const labels = {};
   program.forEach((ins, i) => { if (ins.label) labels[ins.label] = i + 1; });
   const rows = program.map((ins) => {
-    const a = typeof ins.a === 'string' ? labels[ins.a] - 1 : (ins.a ?? 0);
+    const a = typeof ins.a === 'string' ? (labels[ins.a] - (selfAdvance ? 0 : 1)) : (ins.a ?? 0);
     return [opcodes[ins.op], a, ins.b ?? 0, ins.c ?? 0];
   });
   // payload: one "op,col1,col2,col3;" record per instruction, the operand fields in the file's column order
   const fieldOf = (row) => [row[0], ...n.cols.slice(1).map((c) => (c === colOf.A ? row[1] : c === colOf.B ? row[2] : row[3]))];
   const payload = rows.map((row) => `${fieldOf(row).join(',')};`).join('');
-  const handler = (name) => ISA[name]
+  // In the self-advancing variant, turn each raw ISA entry into a handler that moves the counter itself: an unconditional jump keeps `PC = A`
+  // (absolute); a conditional jump gains an `else PC = PC + 1`; a `return` is left as the loop exit; anything else gets a trailing `PC = PC + 1`.
+  const rawHandler = (name) => {
+    const text = ISA[name];
+    if (!selfAdvance) return text;
+    if (text === 'PC = A') return text;                                              // unconditional jump: absolute target
+    const m = /^if (.+) then PC = A end$/.exec(text);
+    if (m) return `if ${m[1]} then PC = A else PC = PC + 1 end`;                      // conditional jump: advance when not taken
+    if (/\breturn\b/.test(text)) return text;                                         // the VM's exit
+    return `${text} PC = PC + 1`;                                                     // ordinary handler: advance after the effect
+  };
+  const handler = (name) => rawHandler(name)
     .replace(/\bR\b/g, n.reg).replace(/\bK\b/g, n.pool).replace(/\bE\b/g, n.env).replace(/\bX\b/g, n.resolver).replace(/\bPC\b/g, n.pc)
     .replace(/\bA\b/g, `${colOf.A}[${n.pc}]`).replace(/\bB\b/g, `${colOf.B}[${n.pc}]`).replace(/\bC\b/g, `${colOf.C}[${n.pc}]`);
   // a binary-search tree over the sorted opcode values
@@ -102,8 +118,7 @@ return (function(...)
     local ${n.pc} = 1
     while true do
       local ${n.op} = ${c0}[${n.pc}]
-${tree(0, sorted.length - 1, '      ')}      ${n.pc} = ${n.pc} + 1
-    end
+${tree(0, sorted.length - 1, '      ')}${selfAdvance ? '' : `      ${n.pc} = ${n.pc} + 1\n`}    end
   end
   return ${n.run}(...)
 end)(...)

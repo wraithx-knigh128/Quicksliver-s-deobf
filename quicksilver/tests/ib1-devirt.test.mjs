@@ -9,7 +9,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { parse } from '../src/core/parser.js';
-import { findDispatchers, readLeaves, inferRoles, captureBytecode, liftIronBrew1, canonicalLeafText } from '../src/recover/ironbrew1-extract.js';
+import { findDispatchers, surveyDispatchers, readLeaves, inferRoles, captureBytecode, liftIronBrew1, canonicalLeafText } from '../src/recover/ironbrew1-extract.js';
 import { recoverSource } from '../src/api.js';
 import { recover } from '../src/recover/pipeline.js';
 import { runSource } from '../src/sandbox/sandbox.js';
@@ -128,6 +128,48 @@ test('an unsupported dispatcher shape is refused with the reason, not guessed', 
   let msg = '';
   try { const r = liftIronBrew1(parse(moved)); assert.equal(r.vms.length, 0); msg = r.blockers.join(' | '); } catch (e) { msg = e.message; }
   assert.match(msg, /runs a call before dispatch \(audit\(OP\)\)/);
+});
+
+// ---- self-advancing dispatch loops --------------------------------------------------------------------------------------------------------
+//
+// The canonical interpreter shape is `while true do local OP = C[PC] ... end`, where the loop never advances the counter and every handler moves
+// it itself: `PC = PC + 1` to fall through, `PC = <target>` to jump (Lua's own luaV_execute is one). The reader recognises this, drops the
+// per-handler advance, and lifts it exactly like the loop-advance form (jumps are absolute, bias 0). These fixtures are the same programs as
+// above with advance: 'handler', so the behavioural reference is the fixture itself, run in the sandbox.
+
+for (const [label, P] of [['sum', SUM_PROGRAM], ['tables', TABLE_PROGRAM], ['print-first', PRINT_FIRST]]) {
+  test(`behaviour: a self-advancing "${label}" VM (each handler moves the counter) is lifted and runs like its VM`, () => {
+    for (let seed = 1; seed <= 4; seed++) {
+      const vm = buildIb1Vm(P.program, P.constants, { seed, advance: 'handler', names: seed % 2 ? ADVERSARIAL : {} });
+      const d = findDispatchers(parse(vm.source));
+      assert.equal(d.length, 1, `${label} seed ${seed}: the self-advancing loop is recognised`);
+      assert.equal(d[0].selfAdvance, true, `${label} seed ${seed}: recognised as self-advancing`);
+      assert.equal(d[0].bias, 0, `${label} seed ${seed}: jumps are absolute (bias 0)`);
+      const expected = run(vm.source);
+      const r = liftIronBrew1(parse(vm.source));
+      assert.deepEqual(r.blockers, []);
+      const v = r.vms[0];
+      assert.equal(v.stats.unresolved, 0, `${label} seed ${seed}: every instruction lifted`);
+      assert.equal(v.stats.lifted, P.program.length);
+      assert.equal(v.stats.structured, true, `${label} seed ${seed}: control flow structured`);
+      assert.equal(run(`${v.source}\nproto_0()`), expected, `${label} seed ${seed}: same output as the VM`);
+    }
+  });
+}
+
+test('a self-advancing lift is identical to the loop-advance lift of the same program (the +1 is normalised away, not guessed)', () => {
+  const loop = liftIronBrew1(parse(buildIb1Vm(SUM_PROGRAM.program, SUM_PROGRAM.constants, { seed: 2 }).source)).vms[0];
+  const self = liftIronBrew1(parse(buildIb1Vm(SUM_PROGRAM.program, SUM_PROGRAM.constants, { seed: 2, advance: 'handler' }).source)).vms[0];
+  assert.equal(self.source, loop.source, 'the reconstructed source does not depend on where the VM kept its counter advance');
+});
+
+test('a loop that genuinely never advances the counter is still refused (self-advance needs a real per-handler advance)', () => {
+  // strip every per-handler `PC = PC + 1`: now nothing advances the counter, so it is not a dispatcher this reader can lift
+  const vm = buildIb1Vm(SUM_PROGRAM.program, SUM_PROGRAM.constants, { seed: 2, advance: 'handler' });
+  const stuck = vm.source.replace(/ PC = PC \+ 1/g, '');
+  const rej = surveyDispatchers(parse(stuck)).rejected;
+  assert.ok(rej.some((x) => /never advances the counter PC by one; handlers that move it themselves are not supported/.test(x.reason)),
+    `still refused with the reason; got ${JSON.stringify(rej)}`);
 });
 
 // ---- the production pipeline ---------------------------------------------------------------------------------------------------------------

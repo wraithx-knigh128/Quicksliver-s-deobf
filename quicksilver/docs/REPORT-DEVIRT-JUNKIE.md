@@ -348,9 +348,15 @@ None of these is counted as passing. Each skip now prints its exact reason; four
   not confirmed on the real file (§3).
 - **Lazily decrypted nested functions (#127)** stay `__ib1_resolve_child(...)`. Their bodies are created by running the program, which is out
   of bounds.
-- **Layouts outside the model (#134)** are refused with the reason, and the input is kept:
+- **Self-advancing dispatch loops (#134) are now supported for the decision-tree layout.** The canonical `while true do local OP = C[PC] … end`
+  interpreter, where the loop body never advances the counter because each handler moves it itself (`PC = PC + 1` to fall through, `PC = <target>`
+  to jump — the shape of Lua's own `luaV_execute`), is recognised and lifted with bias 0 (absolute jumps). The reader drops the per-handler
+  advance, which reduces it to the loop-advance form; the lift is byte-identical to the same program built the loop-advance way, and runs
+  output-for-output like its VM over 3 programs × 4 builds (`tests/ib1-devirt.test.mjs`).
+- **Layouts still outside the model (#134)** are refused with the reason, and the input is kept:
   - a call, a function definition or a table write before dispatch;
-  - a counter that is not advanced exactly once per step by the loop (handlers that move it themselves are not supported);
+  - a loop that genuinely never advances the counter (no per-handler advance either), or advances it more than once per step;
+  - a self-advancing *handler table* (the advance lives in each handler function — not yet exercised);
   - a statement after the handler other than the advance and the exit test;
   - handler results that are kept but never tested for leaving the VM.
 - **Luraph v15 runtime-keyed barrier (#129)** is unchanged in substance. It is now reported in the same four categories.

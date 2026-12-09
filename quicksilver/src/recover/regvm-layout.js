@@ -178,6 +178,31 @@ const isAdvanceOf = (s, pc) => {
   const v = unparen(s.values[0]);
   return v.type === 'Binary' && v.op === '+' && ((isName(v.left, pc) && unparen(v.right).type === 'Number' && unparen(v.right).value === 1) || (isName(v.right, pc) && unparen(v.left).type === 'Number' && unparen(v.left).value === 1));
 };
+
+// Drop a self-advancing dispatcher's per-handler `pc = pc + 1` from a leaf body, recursing into branches. A plain handler then has no
+// counter write (it falls through to the next instruction, like the loop-advance form); a conditional jump `if c then pc = t else pc = pc + 1
+// end` loses its else and becomes `if c then pc = t end`. An `if` whose only effect was the advance is dropped whole. Returns a new list; the
+// input is not mutated. If a branch would become an else-only shape (advance in the `then`, a jump in the `else`), the advance is kept so the
+// leaf stays a refused handler rather than being rewritten into something this reader cannot express — the lift is never silently wrong.
+function stripAdvances(stmts, pc) {
+  const out = [];
+  for (const s of stmts) {
+    if (isAdvanceOf(s, pc)) continue;
+    if (s.type === 'If') {
+      const clauses = s.clauses.map((c) => ({ ...c, body: stripAdvances(c.body, pc) }));
+      const orelse = s.orelse ? stripAdvances(s.orelse, pc) : s.orelse;
+      const emptiedThen = clauses.some((c, i) => c.body.length === 0 && s.clauses[i].body.length > 0);
+      if (emptiedThen && orelse && orelse.length) { out.push(s); continue; }   // else-only would result: keep as-is (stays refused)
+      const kept = clauses.filter((c) => c.body.length);
+      if (!kept.length && !(orelse && orelse.length)) continue;
+      out.push({ ...s, clauses: kept, orelse: orelse && orelse.length ? orelse : null });
+    } else if (s.type === 'Do') {
+      const body = stripAdvances(s.body, pc);
+      if (body.length) out.push({ ...s, body });
+    } else out.push(s);
+  }
+  return out;
+}
 const hasFunc = (node) => { let f = false; walk(node, (n) => { if (n.type === 'Func') { f = true; return false; } return undefined; }); return f; };
 const hasCall = (node) => { let f = false; walk(node, (n) => { if (n.type === 'Call' || n.type === 'MethodCall') f = true; if (n.type === 'Func') return false; return undefined; }); return f; };
 
@@ -266,7 +291,18 @@ function analyseLoop(ctx) {
   const before = prologue.filter((s) => isAdvanceOf(s, pc)).length;
   const after = epilogue.filter((s) => isAdvanceOf(s, pc)).length;
   if (defs.some((x) => x.name === pc && !isAdvanceOf(prologue[x.at], pc))) return { reject: `${where}: the counter ${pc} is set before dispatch by something other than \`${pc} = ${pc} + 1\`` };
-  if (before + after === 0) return { reject: `${where}: the loop never advances the counter ${pc} by one; handlers that move it themselves are not supported` };
+  // A self-advancing dispatcher: the loop body never advances the counter, because each handler moves it itself — `${pc} = ${pc} + 1` to fall
+  // through to the next instruction, `${pc} = <target>` to jump. This is the canonical `while true do local OP = C[PC] ... end` interpreter
+  // (Lua's own luaV_execute is one). It lifts exactly like the loop-advance form once the per-handler `${pc} = ${pc} + 1` is dropped
+  // (normaliseLeaves does that when selfAdvance is set): a plain handler then falls through to the next instruction and a jump is an absolute
+  // target (bias 0). Recognised only when some handler carries that advance, so a loop that genuinely never moves the counter is still refused.
+  let selfAdvance = false;
+  if (before + after === 0) {
+    // Recognised for the decision-tree layout (validated end to end). For a handler table the advance lives inside each handler function, a
+    // shape not yet exercised, so it stays refused rather than accepted untested.
+    if (disp.kind === 'tree') walk(disp.tree, (nd) => { if (isAdvanceOf(nd, pc)) { selfAdvance = true; return false; } return undefined; });
+    if (!selfAdvance) return { reject: `${where}: the loop never advances the counter ${pc} by one; handlers that move it themselves are not supported` };
+  }
   if (before + after > 1) return { reject: `${where}: the loop advances the counter ${pc} ${before + after} times per step` };
   // the epilogue: the advance, and the exit test of a handler table; nothing else
   let exit = null;
@@ -285,7 +321,7 @@ function analyseLoop(ctx) {
     pc, op: disp.op, layout: fetch.layout,
     opCol: fetch.opCol || null, code: fetch.code || null, ins: fetch.ins || null, opKey: fetch.opKey ?? null,
     prologue, epilogue, defs, prologueNames, decode,
-    advanceBefore: before === 1, bias: after,
+    advanceBefore: before === 1, bias: after, selfAdvance,
     dispatch: disp.kind,
     tree: disp.kind === 'tree' ? disp.tree : null,
     table: disp.kind === 'table' ? { name: disp.table, call: disp.call, args: disp.call.args || [], results: disp.results, exit } : null,
@@ -482,6 +518,7 @@ export function normaliseLeaves(d, raw) {
       };
       body = rewrite(body);
     }
+    if (!problem && d.selfAdvance) body = stripAdvances(body, pc);
     out.push({ ranges: leaf.ranges, body, problem, normalised: true });
   }
   return { leaves: out, vcols, columns: [...columns] };
