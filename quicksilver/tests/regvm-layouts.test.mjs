@@ -280,16 +280,33 @@ test('handler table as an array constructor { fn0, fn1, ... }: read statically (
   assert.equal(n, 3 * 2 * 3 * 2);
 });
 
-test('self-advancing refusals: a loop that never advances the counter, and a run-time handler table with no loop advance, are refused with the reason', () => {
-  // (1) strip every per-handler advance: now nothing moves the counter -> not a dispatcher this reader can lift
+test('self-advancing refusal: a loop that genuinely never advances the counter (no handler advance either) is refused with the reason', () => {
+  // strip every per-handler advance: now nothing moves the counter -> not a dispatcher this reader can lift
   const stuck = buildRegVm(SUM, { layout: 'tree', advance: 'handler', seed: 5 }).source.replace(/ PC = PC \+ 1/g, '');
   assert.ok(surveyDispatchers(parse(stuck)).rejected.some((x) => /never advances the counter PC by one; handlers that move it themselves are not supported/.test(x.reason)),
     'a genuinely stuck loop is refused');
-  // (2) a run-time-built handler table with no loop advance cannot be read statically, so self-advance cannot be confirmed -> refused, not guessed
-  const rt = buildRegVm(SUM, { layout: 'handlers', advance: 'handler', handlerBuild: 'loop', seed: 5 });
-  assert.equal(run(rt.source), LABELS.SUM, 'the run-time-table VM itself works');
-  assert.ok(surveyDispatchers(parse(rt.source)).rejected.some((x) => /built at run time, so a self-advancing form cannot be confirmed/.test(x.reason)),
-    'a run-time handler table with no loop advance is refused with the reason');
+});
+
+test('self-advancing handler table built at run time: the table is materialised from the loader setup, confirmed self-advancing, and lifted (3 programs x 2 record x 2 seeds)', () => {
+  let n = 0;
+  for (const [name, P] of Object.entries(PROGRAMS)) {
+    const protos = name === 'CLOSURES' ? 'table' : 'single';
+    for (const record of [false, true]) for (const seed of [5, 12]) {
+      const o = { layout: 'handlers', advance: 'handler', handlerBuild: 'loop', record, protos, seed };
+      const vm = buildRegVm(P, o);
+      assert.equal(run(vm.source), LABELS[name], `the run-time-table VM itself works: ${JSON.stringify(o)}`);
+      const s = surveyDispatchers(parse(vm.source));
+      assert.equal(s.accepted.length, 1, `accepted, not refused: ${JSON.stringify(o)} ${JSON.stringify(s.rejected)}`);
+      assert.ok(s.accepted[0].runtimeTable, JSON.stringify(o));
+      const r = lift(vm.source);
+      assert.deepEqual(r.blockers, [], JSON.stringify(o));
+      assert.equal(r.vms[0].stats.jumpBias, 0, `self-advancing: jumps are absolute: ${JSON.stringify(o)}`);
+      assert.equal(r.vms[0].stats.totalUnresolved, 0, JSON.stringify(o));
+      assert.equal(run(`${r.vms[0].source}\nproto_0()`), LABELS[name], JSON.stringify(o));
+      n++;
+    }
+  }
+  assert.equal(n, 3 * 2 * 2);
 });
 
 // ---- the same comparison on real Lua 5.1 (reference oracle; skipped, never passed, when it is not configured) -------------------------------
@@ -318,6 +335,19 @@ test('behaviour on PUC Lua 5.1: VM and lift agree for every layout and program',
         const out = await runLua(`${lift(vm.source).vms[0].source}\nproto_0()`, 'lua51');
         assert.ok(out.ok, out.error);
         assert.equal(out.stdout, ref.stdout, `array ${name} ${JSON.stringify(o)}`);
+      }
+    }
+    // handler table built at run time (loop-filled), loop-advance and self-advancing, materialised from the loader setup, on real Lua
+    for (const [name, P] of Object.entries(PROGRAMS)) {
+      for (const record of [false, true]) for (const advance of ['after', 'handler']) {
+        const o = { layout: 'handlers', handlerBuild: 'loop', record, advance, protos: name === 'CLOSURES' ? 'table' : 'single', seed: 21 };
+        const vm = buildRegVm(P, o);
+        const ref = await runLua(vm.source, 'lua51');
+        assert.ok(ref.ok, ref.error);
+        assert.equal(ref.stdout, LABELS[name]);
+        const out = await runLua(`${lift(vm.source).vms[0].source}\nproto_0()`, 'lua51');
+        assert.ok(out.ok, out.error);
+        assert.equal(out.stdout, ref.stdout, `runtime ${name} ${JSON.stringify(o)}`);
       }
     }
   } finally { stopOracle(); }

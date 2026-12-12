@@ -34,7 +34,7 @@ import { liftPrototype } from './ironbrew1-vm.js';
 import { reconstructReadable } from './ironbrew1-readable.js';
 import {
   Ib1ExtractError, fail, unparen, isName, textOf, VC,
-  readLeaves, loopsInContext, surveyDispatchers, findDispatchers, normaliseLeaves, vmEvidence, statementsBefore, describeLayout,
+  readLeaves, loopsInContext, surveyDispatchers, findDispatchers, normaliseLeaves, vmEvidence, statementsBefore, describeLayout, someLeafAdvances,
 } from './regvm-layout.js';
 
 export { Ib1ExtractError, readLeaves, findDispatchers, surveyDispatchers, describeLayout };
@@ -472,6 +472,12 @@ function liftOne(chunk, d, opts, vmIndex) {
   const readable = opts.readable !== false;
   if (d.runtimeTable) {
     const raw = runtimeHandlers(chunk, d, opts);
+    // a run-time table whose loop body never advances the counter: confirm a materialised handler moves it itself (self-advancing), then the
+    // per-handler advance is dropped by normaliseLeaves and the lift runs with bias 0 — the same model as a static self-advancing table.
+    if (d.noLoopAdvance) {
+      if (!someLeafAdvances(raw, d.pc)) fail(`the loop never advances the counter ${d.pc} by one; handlers that move it themselves are not supported`);
+      d.selfAdvance = true;
+    }
     d.rawLeaves = raw;
     d.norm = normaliseLeaves(d, raw);
     d.evidence = vmEvidence(d, d.norm.leaves);

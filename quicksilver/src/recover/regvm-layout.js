@@ -560,6 +560,15 @@ export function vmEvidence(d, leaves) {
 }
 
 /**
+ * True when at least one handler leaf moves the counter itself (`pc = pc + 1`), i.e. the loop is self-advancing. Accepts raw leaves from
+ * readLeaves (`.body`), staticHandlerTable (`.func`) or runtimeHandlers (`.func`), so the same test serves the static and run-time paths.
+ */
+export function someLeafAdvances(raw, pc) {
+  const advances = (body) => { let f = false; walk(body, (nd) => { if (isAdvanceOf(nd, pc)) { f = true; return false; } return undefined; }); return f; };
+  return raw.some((leaf) => advances(leaf.func ? leaf.func.body : leaf.body));
+}
+
+/**
  * Find the register-VM dispatchers of a chunk, ranked by evidence (best first), and the dispatcher-shaped loops that were refused, each
  * with its reason.
  * @returns {{accepted: object[], rejected: {where: string, reason: string}[]}}
@@ -576,15 +585,15 @@ export function surveyDispatchers(chunk) {
     else {
       const st = staticHandlerTable(d);
       if (st) raw = st;
-      else if (d.noLoopAdvance) { rejected.push({ where: `loop ${ctx.ordinal + 1}`, reason: `loop ${ctx.ordinal + 1}: the loop never advances the counter ${d.pc} by one, and its handler table is built at run time, so a self-advancing form cannot be confirmed` }); continue; }
+      // a run-time-built table (filled by a loop or computed keys) is materialised at lift time by running the loader's own setup to the loop;
+      // a self-advancing one is confirmed there from those materialised handlers, so it is accepted here, not refused for being run-time.
       else { d.runtimeTable = true; d.evidence = { ok: true, pending: true, score: 1, reasons: [] }; accepted.push(d); continue; }
     }
     // self-advancing dispatcher (analyseLoop found no advance in the loop body): confirm a handler moves the counter itself, else refuse. Holds
     // for both layouts — the decision tree's leaves and the handler-table functions. Confirmed here, the per-handler advance is dropped by
     // normaliseLeaves and the lift runs with bias 0.
     if (d.noLoopAdvance) {
-      const advances = (body) => { let f = false; walk(body, (nd) => { if (isAdvanceOf(nd, d.pc)) { f = true; return false; } return undefined; }); return f; };
-      if (!raw.some((leaf) => advances(leaf.func ? leaf.func.body : leaf.body))) { rejected.push({ where: `loop ${ctx.ordinal + 1}`, reason: `loop ${ctx.ordinal + 1}: the loop never advances the counter ${d.pc} by one; handlers that move it themselves are not supported` }); continue; }
+      if (!someLeafAdvances(raw, d.pc)) { rejected.push({ where: `loop ${ctx.ordinal + 1}`, reason: `loop ${ctx.ordinal + 1}: the loop never advances the counter ${d.pc} by one; handlers that move it themselves are not supported` }); continue; }
       d.selfAdvance = true;
     }
     const norm = normaliseLeaves(d, raw);
