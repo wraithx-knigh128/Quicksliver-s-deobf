@@ -342,9 +342,15 @@ export function staticHandlerTable(d) {
       declared = true;
       const v = unparen(s.values[s.ids.findIndex((x) => x.name === name)] || { type: 'Nil' });
       if (v.type !== 'Table') { other = true; continue; }
+      let auto = 1;   // Lua array part: positional items take consecutive integer keys from 1, independent of any [k]= fields
       for (const f of v.fields) {
-        if (f.kind !== 'keyed' || unparen(f.key).type !== 'Number' || !asFunc(f.value)) { other = true; continue; }
-        entries.set(unparen(f.key).value, asFunc(f.value));
+        const fn = asFunc(f.value);
+        let key;
+        if (f.kind === 'item') key = auto++;                                               // `{ fn0, fn1, ... }` → keys 1, 2, ...
+        else if (f.kind === 'keyed' && unparen(f.key).type === 'Number') key = unparen(f.key).value;
+        else { other = true; continue; }                                                   // a named field, or a key that is not a literal number
+        if (!fn || entries.has(key)) { other = true; continue; }                           // non-function, or a key written twice (do not guess the winner)
+        entries.set(key, fn);
       }
       continue;
     }

@@ -77,7 +77,10 @@ export function buildRegVm(protos, opts = {}) {
     ...(o.names || {}),
   };
   const used = [...new Set(protos.flatMap((p) => p.code.map((i) => i.op)))];
-  const values = shuffle(Array.from({ length: 90 }, (_, i) => i * 3 + 7), r).slice(0, used.length).sort((x, y) => x - y);
+  // 'array': opcodes are a contiguous 1-based range so the handler table can be an array constructor `{ fn1, fn2, ... }` (implicit keys 1..N).
+  const values = o.handlerBuild === 'array'
+    ? Array.from({ length: used.length }, (_, i) => i + 1)
+    : shuffle(Array.from({ length: 90 }, (_, i) => i * 3 + 7), r).slice(0, used.length).sort((x, y) => x - y);
   const opcodes = Object.fromEntries(shuffle(used, r).map((name, i) => [name, values[i]]));
   const delta = o.fetch === 'affine' ? 1 + Math.floor(r() * 5) : 0;
   // operand placement: which column (column layout) or record key (record layout) holds A, B, C
@@ -150,6 +153,7 @@ export function buildRegVm(protos, opts = {}) {
   const params = o.handlerArgs ? 'a_, b_, c_' : '';
   const handlerFns = () => {
     const defs = sorted.map(([name, v]) => [v, `function(${params}) ${handlerText(name)} end`]);
+    if (o.handlerBuild === 'array') return `      local ${n.handlers} = {\n${defs.map(([, f]) => `        ${f},`).join('\n')}\n      }\n`;   // positional items → keys 1..N
     if (o.handlerBuild === 'constructor') return `      local ${n.handlers} = {\n${defs.map(([v, f]) => `        [${v}] = ${f},`).join('\n')}\n      }\n`;
     if (o.handlerBuild === 'loop') return `      local ${n.handlers} = {}\n      local defs = {\n${defs.map(([v, f]) => `        { ${v}, ${f} },`).join('\n')}\n      }\n      for _, d in ipairs(defs) do ${n.handlers}[d[1]] = d[2] end\n`;
     return `      local ${n.handlers} = {}\n${defs.map(([v, f]) => `      ${n.handlers}[${v}] = ${f}`).join('\n')}\n`;

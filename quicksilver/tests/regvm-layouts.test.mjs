@@ -256,6 +256,30 @@ test('self-advancing handler table: recognised across build styles (assign, cons
   }
 });
 
+test('handler table as an array constructor { fn0, fn1, ... }: read statically (not deferred as a run-time table) and lifted (3 programs x 2 record x 3 advance x 2 seeds)', () => {
+  let n = 0;
+  for (const [name, P] of Object.entries(PROGRAMS)) {
+    const protos = name === 'CLOSURES' ? 'table' : 'single';
+    for (const record of [false, true]) for (const advance of ['after', 'before', 'handler']) for (const seed of [4, 13]) {
+      const o = { layout: 'handlers', handlerBuild: 'array', record, advance, protos, seed };
+      const vm = buildRegVm(P, o);
+      assert.equal(run(vm.source), LABELS[name], `the VM itself works: ${JSON.stringify(o)}`);
+      const d = surveyDispatchers(parse(vm.source)).accepted;
+      assert.equal(d.length, 1, JSON.stringify(o));
+      assert.equal(d[0].dispatch, 'table', JSON.stringify(o));
+      assert.ok(!d[0].runtimeTable, `an array constructor's keys are implicit 1..N, so it is read statically, never deferred as a run-time table: ${JSON.stringify(o)}`);
+      if (advance === 'handler') { assert.equal(d[0].selfAdvance, true, JSON.stringify(o)); assert.equal(d[0].bias, 0, JSON.stringify(o)); }
+      const r = lift(vm.source);
+      assert.deepEqual(r.blockers, [], JSON.stringify(o));
+      assert.equal(r.vms[0].stats.totalUnresolved, 0, JSON.stringify(o));
+      assert.equal(r.vms[0].printed, '', 'nothing of the program ran while its bytecode was read');
+      assert.equal(run(`${r.vms[0].source}\nproto_0()`), LABELS[name], JSON.stringify(o));
+      n++;
+    }
+  }
+  assert.equal(n, 3 * 2 * 3 * 2);
+});
+
 test('self-advancing refusals: a loop that never advances the counter, and a run-time handler table with no loop advance, are refused with the reason', () => {
   // (1) strip every per-handler advance: now nothing moves the counter -> not a dispatcher this reader can lift
   const stuck = buildRegVm(SUM, { layout: 'tree', advance: 'handler', seed: 5 }).source.replace(/ PC = PC \+ 1/g, '');
@@ -281,6 +305,19 @@ test('behaviour on PUC Lua 5.1: VM and lift agree for every layout and program',
         const out = await runLua(`${lift(vm.source).vms[0].source}\nproto_0()`, 'lua51');
         assert.ok(out.ok, out.error);
         assert.equal(out.stdout, ref.stdout, `${name} ${JSON.stringify(base)}`);
+      }
+    }
+    // handler table as an array constructor { fn0, fn1, ... }, column and record streams, loop-advance and self-advancing, on real Lua
+    for (const [name, P] of Object.entries(PROGRAMS)) {
+      for (const record of [false, true]) for (const advance of ['after', 'handler']) {
+        const o = { layout: 'handlers', handlerBuild: 'array', record, advance, protos: name === 'CLOSURES' ? 'table' : 'single', seed: 21 };
+        const vm = buildRegVm(P, o);
+        const ref = await runLua(vm.source, 'lua51');
+        assert.ok(ref.ok, ref.error);
+        assert.equal(ref.stdout, LABELS[name]);
+        const out = await runLua(`${lift(vm.source).vms[0].source}\nproto_0()`, 'lua51');
+        assert.ok(out.ok, out.error);
+        assert.equal(out.stdout, ref.stdout, `array ${name} ${JSON.stringify(o)}`);
       }
     }
   } finally { stopOracle(); }
